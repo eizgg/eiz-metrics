@@ -7,6 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { z } from 'zod'
 import { todayInTimezone } from '../handlers/coachContext.js'
 import {
+  compactCoach,
   filterVideos,
   loadAudience,
   loadCoach,
@@ -37,7 +38,8 @@ const platformSchema = z.enum(['instagram', 'tiktok', 'youtube'])
 const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } as const
 
 function json(value: unknown): CallToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] }
+  // Sin indentación: el JSON lo lee un modelo, no una persona, y así entra más en el contexto
+  return { content: [{ type: 'text', text: JSON.stringify(value) }] }
 }
 
 function fail(message: string): CallToolResult {
@@ -59,13 +61,15 @@ export function buildMcpServer(supabase: SupabaseClient, scope: McpScope, now: (
 
   server.registerTool('get_coach_context', {
     title: 'Contexto completo para contenido',
-    description: 'Paquete único para hablar de contenido: perfil del creador (nicho, voz, pilares, do/dont list, foco vigente, capacidad de posteo), patrones que rinden, tendencias de la competencia, oportunidades de nicho, benchmark de engagement y mejores horarios. Usalo primero.',
-    inputSchema: {},
+    description: 'Paquete único para hablar de contenido: perfil del creador (nicho, voz, pilares, do/dont list, foco vigente, capacidad de posteo), patrones que rinden, tendencias de la competencia, oportunidades de nicho, benchmark de engagement y mejores horarios. Usalo primero. Por defecto trae solo los patrones con muestra suficiente (hasta 8 por atributo) y liftCoverage dice cuántos quedaron afuera; para el detalle de un atributo usá get_patterns.',
+    inputSchema: {
+      detail: z.enum(['summary', 'full']).optional().describe('summary (por defecto): patrones con muestra suficiente. full: todos los patrones (puede ser muy largo)'),
+    },
     annotations: READ_ONLY,
-  }, () => safely(async () => {
+  }, ({ detail }) => safely(async () => {
     const ctx = await loadCoach(supabase, scope)
     if (!ctx) return fail('La cuenta todavía no tiene perfil cargado (pantalla "Perfil" del dashboard). Usá get_overview y get_patterns.')
-    return json(ctx)
+    return json(detail === 'full' ? ctx : compactCoach(ctx))
   }))
 
   server.registerTool('get_overview', {
@@ -106,10 +110,13 @@ export function buildMcpServer(supabase: SupabaseClient, scope: McpScope, now: (
 
   server.registerTool('get_patterns', {
     title: 'Qué funciona y qué no',
-    description: 'Patrones calculados sobre los videos propios: qué hooks, formatos, temas, tonos, duraciones, días y franjas horarias rinden por encima o por debajo de la mediana de la cuenta (lift), con el tamaño de muestra.',
-    inputSchema: {},
+    description: 'Patrones calculados sobre los videos propios: qué hooks, formatos, temas, tonos, duraciones, días y franjas horarias rinden por encima o por debajo de la mediana de la cuenta (lift), con el tamaño de muestra. Por defecto lista solo los grupos con muestra suficiente; filtrá por atributo para ver uno solo.',
+    inputSchema: {
+      attribute: z.string().optional().describe('Solo este atributo: hook_type, format, topic, topics, tone, cta_type, audio_type, location_type, duration_bucket, weekday, hour_slot (o su etiqueta: hook, formato, tema…)'),
+      includeLowSample: z.boolean().optional().describe('Incluir grupos con menos de 3 videos (por defecto no)'),
+    },
     annotations: READ_ONLY,
-  }, () => safely(async () => json(await loadPatterns(supabase, scope))))
+  }, (args) => safely(async () => json(await loadPatterns(supabase, scope, args))))
 
   server.registerTool('get_creator_profile', {
     title: 'Perfil del creador',
