@@ -8,11 +8,11 @@ escritorio y celular), sin copiar screenshots.
 
 | Herramienta | Qué devuelve |
 |-------------|--------------|
-| `get_coach_context` | Paquete único para hablar de contenido: perfil, patrones, tendencias de la competencia, nicho, benchmark de engagement y mejores horarios (lo mismo que usan consejos y diagnóstico). **Empezar por acá** |
+| `get_coach_context` | Paquete único para hablar de contenido: perfil, patrones, tendencias de la competencia, nicho, benchmark de engagement y mejores horarios (lo mismo que usan consejos y diagnóstico). **Empezar por acá**. Por defecto (`detail: summary`) trae solo patrones con muestra suficiente, hasta 8 por atributo, y `liftCoverage` dice cuántos quedaron afuera (con la data real de EIZ: de 158K a 13K caracteres). `detail: full` trae todo |
 | `get_overview` | Handles, seguidores con variación semanal, totales y promedios por plataforma, top 5 por views y los 5 más recientes |
 | `list_videos` | Videos con su última métrica y cifras derivadas; filtra por plataforma, formato, fechas o texto, y ordena por views, engagement, retención, rendimiento, guardados o compartidos |
 | `get_video` | Detalle de un video: serie de crecimiento, scores, análisis de contenido (hook, tema, tono, CTA, transcripción), curva de retención, comentarios top |
-| `get_patterns` | Qué funciona y qué no (lift por hook, formato, tema, duración, día, franja horaria) |
+| `get_patterns` | Qué funciona y qué no (lift por hook, formato, tema, duración, día, franja horaria). Por defecto `all` lista solo grupos con muestra suficiente; `attribute` filtra uno e `includeLowSample` suma los de menos de 3 videos |
 | `get_creator_profile` | Perfil del creador con foco vigente y completitud |
 | `get_audience` | Demografía, métricas diarias de la cuenta e historial de seguidores |
 | `get_competitors` | Competencia: seguidores, frecuencia, engagement y sus mejores posteos recientes |

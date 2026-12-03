@@ -375,13 +375,80 @@ function describeLift(l: AttributeLift) {
   }
 }
 
-export async function loadPatterns(supabase: SupabaseClient, scope: McpScope) {
-  const lifts = await loadLifts(supabase, requireAccount(scope))
+// Grupos que aportan algo: con muestra suficiente y al menos una cifra calculada
+function informative(l: AttributeLift): boolean {
+  return !l.lowSample && (l.lift !== null || l.medianRetention !== null || l.medianSaveRate !== null)
+}
+
+export interface CompactLift {
+  attribute: string
+  value: string
+  n: number
+  lift: number | null
+  medianRetention: number | null
+  medianSaveRate: number | null
+}
+
+export interface LiftCoverage {
+  total: number
+  withSample: number
+  withLift: number
+  shown: number
+}
+
+/**
+ * Versión liviana de los patrones para el contexto de Claude: descarta los grupos con muestra chica
+ * o sin ninguna cifra, deja como máximo `perAttribute` valores por atributo (los de mayor n) y
+ * no incluye la lista de videos. Con cientos de temas de n=1 el paquete completo no entra en un chat.
+ */
+export function compactLifts(lifts: AttributeLift[], perAttribute = 8): { lifts: CompactLift[]; coverage: LiftCoverage } {
+  const byAttribute = new Map<string, AttributeLift[]>()
+  for (const l of lifts.filter(informative)) {
+    const list = byAttribute.get(l.attribute) ?? []
+    list.push(l)
+    byAttribute.set(l.attribute, list)
+  }
+  const out: CompactLift[] = []
+  for (const list of byAttribute.values()) {
+    list.sort((a, b) => b.n - a.n)
+    for (const l of list.slice(0, perAttribute)) {
+      out.push({
+        attribute: ATTRIBUTE_LABELS[l.attribute] ?? l.attribute,
+        value: l.value,
+        n: l.n,
+        lift: l.lift,
+        medianRetention: l.medianRetention,
+        medianSaveRate: l.medianSaveRate,
+      })
+    }
+  }
   return {
-    explanation: 'lift = rendimiento mediano del grupo / mediana de la cuenta. >1.15 rinde, <0.7 no rinde. Grupos con menos de 3 videos se marcan lowSample.',
+    lifts: out,
+    coverage: {
+      total: lifts.length,
+      withSample: lifts.filter((l) => !l.lowSample).length,
+      withLift: lifts.filter((l) => !l.lowSample && l.lift !== null).length,
+      shown: out.length,
+    },
+  }
+}
+
+export async function loadPatterns(
+  supabase: SupabaseClient,
+  scope: McpScope,
+  options: { attribute?: string; includeLowSample?: boolean } = {}
+) {
+  const lifts = await loadLifts(supabase, requireAccount(scope))
+  const attr = options.attribute
+  const all = lifts
+    .filter((l) => !attr || l.attribute === attr || ATTRIBUTE_LABELS[l.attribute] === attr)
+    .filter((l) => options.includeLowSample || !l.lowSample)
+  return {
+    explanation: 'lift = rendimiento mediano del grupo / mediana de la cuenta. >1.15 rinde, <0.7 no rinde. Grupos con menos de 3 videos se marcan lowSample y no se listan salvo que se pidan (includeLowSample).',
     works: topPatterns(lifts, 10).map(describeLift),
     doesNotWork: weakPatterns(lifts, 10).map(describeLift),
-    all: lifts.map(describeLift),
+    coverage: compactLifts(lifts).coverage,
+    all: all.map(describeLift),
   }
 }
 
@@ -402,6 +469,14 @@ export async function loadCreatorProfile(supabase: SupabaseClient, scope: McpSco
 
 export async function loadCoach(supabase: SupabaseClient, scope: McpScope): Promise<CoachContext | null> {
   return loadCoachContext(supabase, requireAccount(scope))
+}
+
+export type CompactCoachContext = Omit<CoachContext, 'lifts'> & { lifts: CompactLift[]; liftCoverage: LiftCoverage }
+
+// El contexto del coach sin la lista entera de patrones (ver compactLifts)
+export function compactCoach(ctx: CoachContext): CompactCoachContext {
+  const { lifts, coverage } = compactLifts(ctx.lifts)
+  return { ...ctx, lifts, liftCoverage: coverage }
 }
 
 // --- Audiencia ----------------------------------------------------------------------------------

@@ -7,7 +7,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { FakeDb } from '../../ingest/__tests__/fakeSupabase.js'
-import { filterVideos, followerTrends, toVideoSummary } from '../data.js'
+import { compactLifts, filterVideos, followerTrends, toVideoSummary } from '../data.js'
 import type { VideoSummary } from '../data.js'
 import { resolveScope, tokenMatches, bearerToken, queryToken } from '../scope.js'
 import type { McpScope } from '../scope.js'
@@ -70,6 +70,7 @@ function seed(): FakeDb {
   db.rows('attribute_lift').push(
     { account_id: ACC, attribute: 'hook_type', value: 'pregunta', n: 5, median_performance: 1.8, median_retention: 60, median_save_rate: 1, lift: 1.8, low_sample: false },
     { account_id: ACC, attribute: 'hour_slot', value: 'mañana', n: 4, median_performance: 0.5, median_retention: 40, median_save_rate: 0.2, lift: 0.5, low_sample: false },
+    { account_id: ACC, attribute: 'topics', value: 'tema suelto', n: 1, median_performance: null, median_retention: null, median_save_rate: null, lift: null, low_sample: true },
   )
   return db
 }
@@ -162,6 +163,33 @@ describe('cálculos', () => {
   })
 })
 
+describe('patrones livianos para el contexto', () => {
+  type Extra = Partial<{ lift: number | null; medianRetention: number | null; medianSaveRate: number | null }>
+  const lift = (attribute: 'topics' | 'weekday', value: string, n: number, extra: Extra = {}) => ({
+    attribute, value, n, medianPerformance: null, medianRetention: 50, medianSaveRate: 0.2, lift: null, lowSample: n < 3, videoIds: ['x'], ...extra,
+  })
+
+  it('descarta muestras chicas y grupos sin cifras, y no manda la lista de videos', () => {
+    const { lifts, coverage } = compactLifts([
+      lift('weekday', 'martes', 10, { lift: 0.4 }),
+      lift('topics', 'barrio', 5),
+      lift('topics', 'suelto', 1),
+      lift('topics', 'vacío', 4, { medianRetention: null, medianSaveRate: null }),
+    ])
+    expect(lifts.map((l) => l.value)).toEqual(['martes', 'barrio'])
+    expect(lifts[0]).not.toHaveProperty('videoIds')
+    expect(lifts[0]).toMatchObject({ attribute: 'día', lift: 0.4 })
+    expect(coverage).toEqual({ total: 4, withSample: 3, withLift: 1, shown: 2 })
+  })
+
+  it('deja como máximo N valores por atributo, los de mayor muestra', () => {
+    const many = Array.from({ length: 12 }, (_, i) => lift('topics', `tema${i}`, 3 + i))
+    const { lifts } = compactLifts(many, 8)
+    expect(lifts).toHaveLength(8)
+    expect(lifts[0].value).toBe('tema11')
+  })
+})
+
 describe('herramientas MCP (protocolo en memoria)', () => {
   it('lista todas las herramientas como solo lectura e incluye instrucciones', async () => {
     const db = seed()
@@ -212,6 +240,19 @@ describe('herramientas MCP (protocolo en memoria)', () => {
     const body = JSON.parse(text(await client.callTool({ name: 'get_patterns', arguments: {} }))) as { works: Array<{ attribute: string; value: string }>; doesNotWork: Array<{ value: string }> }
     expect(body.works).toEqual([expect.objectContaining({ attribute: 'hook', value: 'pregunta' })])
     expect(body.doesNotWork).toEqual([expect.objectContaining({ value: 'mañana' })])
+  })
+
+  it('get_patterns no lista muestras chicas salvo que se pidan, y filtra por atributo', async () => {
+    const db = seed()
+    const client = await connect(db, await resolveScope(db.client(), 'eiz'))
+    type Body = { all: Array<{ value: string }>; coverage: { total: number; withSample: number } }
+    const base = JSON.parse(text(await client.callTool({ name: 'get_patterns', arguments: {} }))) as Body
+    expect(base.all.map((l) => l.value)).toEqual(['pregunta', 'mañana'])
+    expect(base.coverage).toMatchObject({ total: 3, withSample: 2 })
+    const withLow = JSON.parse(text(await client.callTool({ name: 'get_patterns', arguments: { includeLowSample: true } }))) as Body
+    expect(withLow.all).toHaveLength(3)
+    const hooks = JSON.parse(text(await client.callTool({ name: 'get_patterns', arguments: { attribute: 'hook' } }))) as Body
+    expect(hooks.all.map((l) => l.value)).toEqual(['pregunta'])
   })
 
   it('sin perfil o sin migraciones devuelve un error explicativo, no rompe', async () => {
