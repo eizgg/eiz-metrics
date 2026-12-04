@@ -11,10 +11,10 @@ import { createServiceClient } from '../../lib/ingest/sync.js'
 import { processJob } from './pipeline.js'
 import type { AnalysisJob } from './pipeline.js'
 import { parseMaxJobs } from './args.js'
+import { recordJobError } from '../../lib/video-analysis/queue.js'
 
 config()
 
-const MAX_ATTEMPTS = 3
 const IDLE_MS = 30_000
 
 async function claim(supabase: ReturnType<typeof createServiceClient>): Promise<AnalysisJob | null> {
@@ -54,14 +54,15 @@ async function main() {
       console.log(`✅ Job ${job.id}: ${out.inputTokens} tokens in / ${out.outputTokens} out`)
     } catch (err) {
       const message = (err as Error).message
-      const { data } = await supabase.from('analysis_jobs').select('attempts').eq('id', job.id).single()
-      const attempts = (data as { attempts: number } | null)?.attempts ?? MAX_ATTEMPTS
-      // Reintenta hasta MAX_ATTEMPTS; el error queda registrado
-      await supabase
-        .from('analysis_jobs')
-        .update({ status: attempts >= MAX_ATTEMPTS ? 'failed' : 'queued', error: message, finished_at: attempts >= MAX_ATTEMPTS ? new Date().toISOString() : null })
-        .eq('id', job.id)
-      console.error(`❌ Job ${job.id} (intento ${attempts}): ${message}`)
+      const outcome = await recordJobError(supabase, job.id, message)
+      if (outcome === 'account') {
+        // Sin créditos o credenciales caídas: seguir solo quemaría la cola. El job vuelve a la cola sin gastar el
+        // intento y la corrida termina en rojo para que se note en GitHub Actions.
+        console.error(`🛑 Error de la cuenta, corto la corrida (el job ${job.id} vuelve a la cola): ${message}`)
+        process.exitCode = 1
+        break
+      }
+      console.error(`❌ Job ${job.id} (${outcome === 'failed' ? 'sin más intentos' : 'se reintenta'}): ${message}`)
     }
   }
 }
