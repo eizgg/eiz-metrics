@@ -10,6 +10,8 @@ export class FakeDb {
   // Columnas "inexistentes" por tabla (simula una migración sin aplicar) y tablas faltantes
   missingColumns = new Map<string, Set<string>>()
   missingTables = new Set<string>()
+  // Operaciones que fallan, como "update analysis_jobs" (simula un error de Supabase al escribir)
+  failingOps = new Set<string>()
   log: string[] = []
 
   rows(table: string): Row[] {
@@ -31,10 +33,12 @@ class Query implements PromiseLike<Result> {
   private single = false
   private ordering: Array<{ col: string; asc: boolean }> = []
   private max: number | null = null
+  private returning = false
 
   constructor(private db: FakeDb, private table: string) {}
 
-  select() { return this }
+  // Después de update(), select() pide las filas modificadas (como .update().select() en Supabase)
+  select() { if (this.op === 'update') this.returning = true; return this }
   insert(rows: Row | Row[]) { this.op = 'insert'; this.payload = Array.isArray(rows) ? rows : [rows]; return this }
   upsert(rows: Row | Row[], opts?: { onConflict?: string }) { this.op = 'upsert'; this.payload = Array.isArray(rows) ? rows : [rows]; this.onConflict = (opts?.onConflict ?? 'id').split(','); return this }
   update(patch: Row) { this.op = 'update'; this.patch = patch; return this }
@@ -56,6 +60,7 @@ class Query implements PromiseLike<Result> {
 
   private run(): Result {
     if (this.db.missingTables.has(this.table)) return { data: null, error: { code: '42P01', message: `relation ${this.table} does not exist` } }
+    if (this.db.failingOps.has(`${this.op} ${this.table}`)) return { data: null, error: { message: `${this.op} ${this.table} falló` } }
     const missing = this.db.missingColumns.get(this.table)
     const rows = this.db.rows(this.table)
     if (this.op === 'insert' || this.op === 'upsert') {
@@ -74,7 +79,7 @@ class Query implements PromiseLike<Result> {
       return { data: null, error: null }
     }
     let matched = rows.filter((r) => this.filters.every((f) => f(r)))
-    if (this.op === 'update') { matched.forEach((r) => Object.assign(r, this.patch)); return { data: null, error: null } }
+    if (this.op === 'update') { matched.forEach((r) => Object.assign(r, this.patch)); return { data: this.returning ? matched.map((r) => ({ ...r })) : null, error: null } }
     if (this.op === 'delete') {
       const keep = rows.filter((r) => !matched.includes(r))
       rows.splice(0, rows.length, ...keep)
