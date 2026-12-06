@@ -37,19 +37,44 @@ async function inChunks<T>(ids: string[], fn: (chunk: string[]) => PromiseLike<{
   return out
 }
 
+// Avanzar por clave primaria evita desplazar páginas si llegan snapshots entre lecturas.
+async function readPages<T extends { id: string }>(
+  page: (after: string | null) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+): Promise<T[]> {
+  const rows: T[] = []
+  let after: string | null = null
+  for (;;) {
+    const { data, error } = await page(after)
+    if (error) throw new Error(error.message)
+    if (!data?.length) return rows
+    rows.push(...data)
+    after = data[data.length - 1].id
+  }
+}
+
 export async function loadAnalysisVideos(supabase: SupabaseClient, accountId: string): Promise<AnalysisVideo[]> {
   const { data: pas, error: paErr } = await supabase.from('platform_accounts').select('id').eq('account_id', accountId)
   if (paErr) throw new Error(`platform_accounts: ${paErr.message}`)
   const paIds = ((pas ?? []) as Array<{ id: string }>).map((p) => p.id)
   if (paIds.length === 0) return []
 
-  const { data: vids, error: vErr } = await supabase
-    .from('videos').select('id, platform, title, duration_seconds, published_at').in('platform_account_id', paIds)
-  if (vErr) throw new Error(`videos: ${vErr.message}`)
-  const videos = ((vids ?? []) as VideoRow[]).filter((v) => v.published_at)
+  const vids = await readPages<VideoRow>((after) => {
+    const query = supabase.from('videos').select('id, platform, title, duration_seconds, published_at')
+      .in('platform_account_id', paIds).order('id').limit(500)
+    return after ? query.gt('id', after) : query
+  })
+  const videos = vids.filter((v) => v.published_at)
   const ids = videos.map((v) => v.id)
 
-  const metrics = await inChunks<MetricRow>(ids, (c) => supabase.from('video_metrics').select('*').in('video_id', c))
+  const metrics: MetricRow[] = []
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const chunk = ids.slice(i, i + CHUNK)
+    const rows = await readPages<MetricRow & { id: string }>((after) => {
+      const query = supabase.from('video_metrics').select('*').in('video_id', chunk).order('id').limit(500)
+      return after ? query.gt('id', after) : query
+    })
+    for (const row of rows) metrics.push(row)
+  }
   const contents = await inChunks<ContentRow>(ids, (c) => supabase.from('video_content').select('video_id, hook_type, format, topic, topics, tone, cta_type, audio_type, location_type, hashtags').in('video_id', c))
     .catch(() => [] as ContentRow[]) // la tabla puede no existir todavía
   const curves = await inChunks<CurveRow>(ids, (c) => supabase.from('video_retention_curves').select('video_id, fetched_at, points').in('video_id', c).order('fetched_at', { ascending: false }))

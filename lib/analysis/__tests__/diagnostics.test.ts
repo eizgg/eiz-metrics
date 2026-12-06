@@ -14,7 +14,14 @@ describe('retentionAt', () => {
   })
   it('acepta t en segundos', () => {
     const seconds = [{ t: 0, ratio: 1 }, { t: 9, ratio: 0.5 }, { t: 30, ratio: 0.2 }]
-    expect(retentionAt(seconds, 0.3)).toBeCloseTo(0.5)
+    expect(retentionAt(seconds, 0.3, 30)).toBeCloseTo(0.5)
+  })
+  it('ubica una curva parcial por la duración real y respeta su cobertura', () => {
+    const partial = [{ t: 0, ratio: 1 }, { t: 9, ratio: 0.5 }, { t: 15, ratio: 0.4 }]
+    expect(retentionAt(partial, 0.3, 30)).toBe(0.5)
+    expect(retentionAt(partial, 0.6, 30)).toBeNull()
+    expect(retentionAt(partial, 0.3, null)).toBeNull()
+    expect(retentionAt([{ t: 0.4, ratio: 0.6 }], 0.3)).toBeNull()
   })
   it('devuelve null sin datos', () => {
     expect(retentionAt([], 0.3)).toBeNull()

@@ -37,15 +37,17 @@ export interface DiagnosticsInput {
 const DAY_MS = 86_400_000
 
 // Valor de la curva de retención (normalizada por su primer punto) en una posición 0..1 del video
-export function retentionAt(curve: RetentionPoint[], position: number): number | null {
+export function retentionAt(curve: RetentionPoint[], position: number, durationSeconds: number | null = null): number | null {
   if (curve.length === 0) return null
   const pts = [...curve].sort((a, b) => a.t - b.t)
   const maxT = pts[pts.length - 1].t
   // Si t viene en segundos (>1) lo llevamos a ratio
-  const scale = maxT > 1 ? maxT : 1
+  const scale = maxT > 1 ? durationSeconds : 1
+  if (scale === null || scale <= 0) return null
   const norm = pts.map((p) => ({ t: p.t / scale, r: p.ratio }))
-  const base = norm[0].r > 0 ? norm[0].r : 1
-  if (position <= norm[0].t) return norm[0].r / base
+  const base = norm[0].r
+  if (position < norm[0].t || position > norm[norm.length - 1].t || base <= 0) return null
+  if (position === norm[0].t) return norm[0].r / base
   for (let i = 1; i < norm.length; i++) {
     if (position <= norm[i].t) {
       const a = norm[i - 1]
@@ -54,7 +56,7 @@ export function retentionAt(curve: RetentionPoint[], position: number): number |
       return (a.r + (b.r - a.r) * frac) / base
     }
   }
-  return norm[norm.length - 1].r / base
+  return null
 }
 
 export function runDiagnostics(input: DiagnosticsInput): Diagnostic[] {
@@ -83,7 +85,7 @@ export function runDiagnostics(input: DiagnosticsInput): Diagnostic[] {
   // 2. Retención cae > 40% antes del 30% del video
   const earlyDrop = input.videos.filter((v) => {
     if (!v.retentionCurve || v.retentionCurve.length < 3) return false
-    const at30 = retentionAt(v.retentionCurve, 0.3)
+    const at30 = retentionAt(v.retentionCurve, 0.3, v.durationSeconds)
     return at30 !== null && at30 < 0.6
   })
   if (earlyDrop.length >= 2) {
@@ -91,7 +93,7 @@ export function runDiagnostics(input: DiagnosticsInput): Diagnostic[] {
       id: 'caida_temprana',
       title: 'La retención se cae al inicio',
       detail: `En ${earlyDrop.length} videos se pierde más del 40% de la audiencia antes del 30% del video.`,
-      action: 'El hook promete algo que el desarrollo no cumple a tiempo: adelantá lo importante y recortá la introducción.',
+      action: 'Revisá qué ocurre durante la caída y probá adelantar el momento principal en una versión más corta.',
       severity: 3,
       evidence: { videoIds: earlyDrop.map((v) => v.id), numbers: { videos: earlyDrop.length } },
     })
