@@ -4,13 +4,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { detectEngagementDrop, detectExplodingVideos } from './alerts.js'
 import type { Alert } from './alerts.js'
+import { isMissingSchema } from '../ingest/persist.js'
 import { runDiagnostics } from './diagnostics.js'
 import { computeAttributeLift } from './patterns.js'
 import { buildReportFacts, narrateReport } from './report.js'
 import { scoreVideos } from './scoring.js'
 import { enqueueUnanalyzed } from '../video-analysis/queue.js'
 import { withAiCache } from '../ai/cache.js'
-import { isMissingSchema } from '../ingest/persist.js'
 import { loadProfile } from '../strategy/persist.js'
 import { describeCreator } from '../strategy/types.js'
 import type { AnalysisPlatform, AnalysisVideo, ContentAttrs, MetricPoint, RetentionPoint } from './types.js'
@@ -122,6 +122,30 @@ export async function loadAnalysisVideos(supabase: SupabaseClient, accountId: st
   }))
 }
 
+export async function loadCommentIntents(supabase: SupabaseClient, ids: string[]) {
+  const comments: Array<{ videoId: string; intent: string | null }> = []
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const chunk = ids.slice(i, i + CHUNK)
+    let after: string | null = null
+    for (;;) {
+      const query = supabase.from('video_comments').select('id, video_id, intent').in('video_id', chunk)
+        .in('intent', ['pregunta', 'pedido_tema']).order('id').limit(500)
+      const result = await (after ? query.gt('id', after) : query)
+      if (isMissingSchema(result.error)) return []
+      if (result.error) {
+        // Los comentarios son un insumo secundario de los diagnósticos: un timeout no frena el análisis de la cuenta
+        console.warn(`video_comments: ${result.error.message} (se sigue sin comentarios)`)
+        return []
+      }
+      const rows = result.data as Array<{ id: string; video_id: string; intent: string }>
+      if (!rows.length) break
+      for (const row of rows) comments.push({ videoId: row.video_id, intent: row.intent })
+      after = rows[rows.length - 1].id
+    }
+  }
+  return comments
+}
+
 export interface AnalysisOutcome { videos: number; scores: number; lifts: number; insights: number; alerts: number; queued: number }
 
 export async function runAccountAnalysis(supabase: SupabaseClient, accountId: string, now: Date = new Date()): Promise<AnalysisOutcome> {
@@ -157,8 +181,7 @@ export async function runAccountAnalysis(supabase: SupabaseClient, accountId: st
     if (error) throw new Error(`attribute_lift: ${error.message}`)
   }
 
-  const { data: commentRows } = await supabase.from('video_comments').select('video_id, intent').in('video_id', videos.map((v) => v.id).slice(0, 500))
-  const comments = ((commentRows ?? []) as Array<{ video_id: string; intent: string | null }>).map((c) => ({ videoId: c.video_id, intent: c.intent }))
+  const comments = await loadCommentIntents(supabase, videos.map((v) => v.id))
 
   const diagnostics = runDiagnostics({ videos, scores, comments, now })
   const alerts: Alert[] = detectExplodingVideos(videos, now)

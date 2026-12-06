@@ -7,7 +7,7 @@ import { analyzeVideo } from '../../lib/video-analysis/analyze.js'
 import type { FrameImage } from '../../lib/video-analysis/analyze.js'
 import { cutsPerMinute, keyframeTimes, onScreenTextRatio, parseFfprobeDuration, parseSceneTimes } from '../../lib/video-analysis/ffmpeg.js'
 import type { CorrectedExample } from '../../lib/video-analysis/prompts.js'
-import { toContentUpdate } from '../../lib/video-analysis/schema.js'
+import { toContentUpdate, upsertVideoContent } from '../../lib/video-analysis/schema.js'
 import { GRAPH_API_VERSION } from '../../lib/ingest/constants.js'
 import { run, runOrThrow } from './exec.js'
 import { pickTwins } from './twins.js'
@@ -149,9 +149,9 @@ export async function extractFrames(file: string, dir: string, duration: number)
   return frames
 }
 
-export async function detectCuts(file: string, duration: number): Promise<number> {
+export async function detectCuts(file: string): Promise<number[] | undefined> {
   const r = await run('ffmpeg', ['-i', file, '-vf', "select='gt(scene,0.3)',showinfo", '-f', 'null', '-'], { timeoutMs: 120_000 })
-  return cutsPerMinute(parseSceneTimes(r.stderr), duration)
+  return r.code === 0 ? parseSceneTimes(r.stderr) : undefined
 }
 
 // --- 4. Transcripción (faster-whisper en Python) ---
@@ -218,7 +218,7 @@ async function loadExamples(supabase: SupabaseClient, video: VideoInfo): Promise
 
 async function analyzeFile(file: string, dir: string, duration: number, caption: string | null, examples: CorrectedExample[]) {
   const frames = await extractFrames(file, dir, duration)
-  const [cuts, transcript, ocr] = await Promise.all([detectCuts(file, duration), transcribe(file), ocrFrames(frames, dir)])
+  const [sceneTimes, transcript, ocr] = await Promise.all([detectCuts(file), transcribe(file), ocrFrames(frames, dir)])
   const result = await analyzeVideo(frames, {
     durationSeconds: duration,
     caption,
@@ -227,7 +227,7 @@ async function analyzeFile(file: string, dir: string, duration: number, caption:
     frameTimes: frames.map((f) => f.timeSeconds),
     examples,
   })
-  return { result, cuts, transcript, ocr }
+  return { result, cuts: sceneTimes && cutsPerMinute(sceneTimes, duration), sceneTimes, transcript, ocr }
 }
 
 // Video de referencia (ajeno): mismo pipeline, pero el resultado va a reference_videos.content, nunca a videos
@@ -281,17 +281,17 @@ export async function processJob(supabase: SupabaseClient, job: AnalysisJob): Pr
     const duration = await probeDuration(file)
     if (video.duration_seconds === null) await supabase.from('videos').update({ duration_seconds: Math.round(duration) }).eq('id', video.id)
 
-    const { result, cuts, transcript, ocr } = await analyzeFile(file, dir, duration, current?.caption ?? null, await loadExamples(supabase, video))
+    const { result, cuts, sceneTimes, transcript, ocr } = await analyzeFile(file, dir, duration, current?.caption ?? null, await loadExamples(supabase, video))
 
     const update = toContentUpdate(video.id, result.analysis, result.model, {
       cutsPerMinute: cuts,
+      sceneTimes,
       onScreenTextRatio: onScreenTextRatio(ocr),
       transcript: transcript?.text,
       segments: transcript?.segments,
       language: transcript?.language,
     })
-    const { error: upErr } = await supabase.from('video_content').upsert(update, { onConflict: 'video_id' })
-    if (upErr) throw new Error(`video_content: ${upErr.message}`)
+    await upsertVideoContent(supabase, update)
 
     return { model: result.model, inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens, costUsd: result.usage.costUsd }
   } finally {

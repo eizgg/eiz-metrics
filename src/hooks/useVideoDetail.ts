@@ -11,6 +11,7 @@ interface ContentRow {
   audio_title: string | null
   thumbnail_url: string | null
   transcript: string | null
+  transcript_segments: VideoContent['transcriptSegments'] | null
   hook_text: string | null
   hook_type: string | null
   format: string | null
@@ -21,6 +22,7 @@ interface ContentRow {
   cta_type: string | null
   cta_text: string | null
   on_screen_text_ratio: number | null
+  scene_times?: number[] | null
   cuts_per_minute: number | null
   faces_present: boolean | null
   location_type: string | null
@@ -72,7 +74,7 @@ function orEmpty<T>(result: { data: T | null; error: { code?: string; message: s
 async function fetchDetail(videoId: string): Promise<VideoDetail> {
   const [content, curve, score, comments] = await Promise.all([
     supabase.from('video_content').select('*').eq('video_id', videoId).maybeSingle(),
-    supabase.from('video_retention_curves').select('points').eq('video_id', videoId).order('fetched_at', { ascending: false }).limit(1),
+    supabase.from('video_retention_curves').select('points').eq('video_id', videoId).order('fetched_at', { ascending: false, nullsFirst: false }).limit(1),
     supabase.from('video_scores').select('*').eq('video_id', videoId).maybeSingle(),
     supabase.from('video_comments').select('*').eq('video_id', videoId).order('like_count', { ascending: false }).limit(30),
   ])
@@ -91,6 +93,7 @@ async function fetchDetail(videoId: string): Promise<VideoDetail> {
       audioTitle: c.audio_title,
       thumbnailUrl: c.thumbnail_url,
       transcript: c.transcript,
+      transcriptSegments: c.transcript_segments ?? [],
       hookText: c.hook_text,
       hookType: c.hook_type,
       format: c.format,
@@ -101,6 +104,7 @@ async function fetchDetail(videoId: string): Promise<VideoDetail> {
       ctaType: c.cta_type,
       ctaText: c.cta_text,
       onScreenTextRatio: c.on_screen_text_ratio,
+      sceneTimes: c.scene_times ?? null,
       cutsPerMinute: c.cuts_per_minute,
       facesPresent: c.faces_present,
       locationType: c.location_type,
@@ -153,4 +157,16 @@ export function useVideoDetail(videoId: string | null): UseVideoDetailResult {
 export async function saveContentOverride(videoId: string, fields: Partial<Pick<ContentRow, 'hook_type' | 'format' | 'topic' | 'cta_type' | 'hook_text' | 'cta_text'>>): Promise<string | null> {
   const { error } = await supabase.from('video_content').update({ ...fields, manual_override: true }).eq('video_id', videoId)
   return error ? error.message : null
+}
+
+export function useRetentionPeers(id: string | null) {
+  const query = useQuery({
+    queryKey: ['retention-peers', id], enabled: !!id,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('retention_peers', { target_id: id })
+      if (error) throw new Error(error.message)
+      return (data ?? []) as Array<{ duration_seconds: number; points: RetentionCurvePoint[] }>
+    },
+  })
+  return { peers: query.data ?? [], loading: query.isLoading, error: query.error ? (query.error as Error).message : null }
 }

@@ -5,6 +5,9 @@ import { cutsPerMinute, keyframeTimes, onScreenTextRatio, parseFfprobeDuration, 
 import { ANALYST_SYSTEM_PROMPT, buildContextText } from '../prompts.js'
 import { analysisJsonSchema, checkStructureCoverage, coerceStringifiedFields, toContentUpdate, videoAnalysisSchema } from '../schema.js'
 import type { VideoAnalysis } from '../schema.js'
+import { FakeDb } from '../../ingest/__tests__/fakeSupabase.js'
+import { upsertVideoContent } from '../schema.js'
+import type { ContentUpdate } from '../schema.js'
 
 const valid: VideoAnalysis = {
   hook: { text: 'Mirá dónde hicieron la bicisenda', type: 'afirmacion_fuerte', start: 0, end: 2.8, promise: 'mostrar lo absurdo de la bicisenda' },
@@ -175,3 +178,22 @@ describe('analyzeVideo', () => {
     await expect(analyzeVideo([], ctx, { apiKey: '' })).rejects.toThrow(/ANTHROPIC_API_KEY/)
   })
 })
+
+describe('upsertVideoContent', () => {
+  const update = { video_id: 'v', hook_type: 'pregunta', scene_times: [1.2, 3.4], analysis_model: 'm', analyzed_at: '2026-12-06T00:00:00Z' } as unknown as ContentUpdate
+
+  it('guarda scene_times cuando la columna existe', async () => {
+    const db = new FakeDb()
+    await upsertVideoContent(db.client(), update)
+    expect(db.rows('video_content')[0]).toMatchObject({ video_id: 'v', scene_times: [1.2, 3.4] })
+  })
+
+  it('sin la migración 0012 guarda el análisis sin scene_times en vez de perderlo', async () => {
+    const db = new FakeDb()
+    db.missingColumns.set('video_content', new Set(['scene_times']))
+    await upsertVideoContent(db.client(), update)
+    expect(db.rows('video_content')[0]).toMatchObject({ video_id: 'v', hook_type: 'pregunta' })
+    expect(db.rows('video_content')[0]).not.toHaveProperty('scene_times')
+  })
+})
+

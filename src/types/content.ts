@@ -10,6 +10,12 @@ export interface StructureBeat {
   summary: string
 }
 
+export interface TranscriptSegment {
+  start: number
+  end: number
+  text: string
+}
+
 export interface VideoContent {
   videoId: string
   caption: string | null
@@ -18,6 +24,7 @@ export interface VideoContent {
   audioTitle: string | null
   thumbnailUrl: string | null
   transcript: string | null
+  transcriptSegments: TranscriptSegment[]
   hookText: string | null
   hookType: string | null
   format: string | null
@@ -28,6 +35,7 @@ export interface VideoContent {
   ctaType: string | null
   ctaText: string | null
   onScreenTextRatio: number | null
+  sceneTimes: number[] | null
   cutsPerMinute: number | null
   facesPresent: boolean | null
   locationType: string | null

@@ -2,6 +2,8 @@
 // Se usa como structured output (tool use) del modelo y para validar lo que vuelve.
 
 import { z } from 'zod'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { isMissingSchema } from '../ingest/persist.js'
 
 export const HOOK_TYPES = ['pregunta', 'afirmacion_fuerte', 'visual', 'accion', 'texto_pantalla', 'musica', 'otro'] as const
 export const FORMATS = ['talking_head', 'caminando', 'estudio', 'performance', 'lyric', 'vlog', 'sketch', 'otro'] as const
@@ -111,6 +113,7 @@ export interface ContentUpdate {
   location_type: string
   faces_present: boolean
   on_screen_text_ratio?: number
+  scene_times?: number[]
   cuts_per_minute?: number
   transcript?: string
   transcript_segments?: Array<{ start: number; end: number; text: string }>
@@ -121,6 +124,7 @@ export interface ContentUpdate {
 
 export interface MeasuredSignals {
   onScreenTextRatio?: number
+  sceneTimes?: number[]
   cutsPerMinute?: number
   transcript?: string
   segments?: Array<{ start: number; end: number; text: string }>
@@ -144,6 +148,7 @@ export function toContentUpdate(videoId: string, analysis: VideoAnalysis, model:
     location_type: analysis.location_type,
     faces_present: analysis.faces_present,
     ...(measured.onScreenTextRatio !== undefined && { on_screen_text_ratio: measured.onScreenTextRatio }),
+    ...(measured.sceneTimes !== undefined && { scene_times: measured.sceneTimes }),
     ...(measured.cutsPerMinute !== undefined && { cuts_per_minute: measured.cutsPerMinute }),
     ...(measured.transcript !== undefined && { transcript: measured.transcript }),
     ...(measured.segments !== undefined && { transcript_segments: measured.segments }),
@@ -152,3 +157,15 @@ export function toContentUpdate(videoId: string, analysis: VideoAnalysis, model:
     analyzed_at: now.toISOString(),
   }
 }
+
+// Guarda el análisis. Sin la migración 0012 (columna scene_times) reintenta sin esa columna: el análisis de Claude
+// ya está pagado y no se puede perder por un campo opcional.
+export async function upsertVideoContent(supabase: SupabaseClient, update: ContentUpdate): Promise<void> {
+  let { error } = await supabase.from('video_content').upsert(update, { onConflict: 'video_id' })
+  if (isMissingSchema(error) && update.scene_times !== undefined) {
+    const { scene_times: _sceneTimes, ...legacy } = update
+    ;({ error } = await supabase.from('video_content').upsert(legacy, { onConflict: 'video_id' }))
+  }
+  if (error) throw new Error(`video_content: ${error.message}`)
+}
+

@@ -7,7 +7,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { FakeDb } from '../../ingest/__tests__/fakeSupabase.js'
-import { compactLifts, filterVideos, followerTrends, toVideoSummary } from '../data.js'
+import { loadVideoSummaries, compactLifts, filterVideos, followerTrends, toVideoSummary } from '../data.js'
 import type { VideoSummary } from '../data.js'
 import { resolveScope, tokenMatches, bearerToken, queryToken } from '../scope.js'
 import type { McpScope } from '../scope.js'
@@ -80,6 +80,15 @@ function text(result: unknown): string {
   const first = r.content[0]
   return first.type === 'text' ? first.text : ''
 }
+
+it('recupera el último snapshot de cada video cuando falta la vista y una serie llena la página', async () => {
+  const db = seed()
+  db.missingTables.add('latest_video_metrics')
+  for (let i = 0; i < 501; i++) db.rows('video_metrics').push({ id: String(i), video_id: V1, fetched_at: '2026-10-12', views: 1200 })
+  db.rows('video_metrics').push({ id: 'early', video_id: V2, fetched_at: '2026-09-01', views: 800 })
+  const videos = await loadVideoSummaries(db.client(), await resolveScope(db.client(), 'eiz'))
+  expect(videos.find((v) => v.id === V2)?.views).toBe(800)
+})
 
 async function connect(db: FakeDb, scope: McpScope): Promise<Client> {
   const server = buildMcpServer(db.client(), scope, () => new Date('2026-10-13T12:00:00Z'))
