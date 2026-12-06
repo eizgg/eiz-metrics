@@ -440,14 +440,14 @@ export async function loadPatterns(
 ) {
   const lifts = await loadLifts(supabase, requireAccount(scope))
   const attr = options.attribute
-  const all = lifts
-    .filter((l) => !attr || l.attribute === attr || ATTRIBUTE_LABELS[l.attribute] === attr)
-    .filter((l) => options.includeLowSample || !l.lowSample)
+  // El filtro por atributo vale para toda la respuesta: si no, works/doesNotWork mezclaban otros atributos
+  const scoped = lifts.filter((l) => !attr || l.attribute === attr || ATTRIBUTE_LABELS[l.attribute] === attr)
+  const all = scoped.filter((l) => options.includeLowSample || !l.lowSample)
   return {
     explanation: 'lift = rendimiento mediano del grupo / mediana de la cuenta. >1.15 rinde, <0.7 no rinde. Grupos con menos de 3 videos se marcan lowSample y no se listan salvo que se pidan (includeLowSample).',
-    works: topPatterns(lifts, 10).map(describeLift),
-    doesNotWork: weakPatterns(lifts, 10).map(describeLift),
-    coverage: compactLifts(lifts).coverage,
+    works: topPatterns(scoped, 10).map(describeLift),
+    doesNotWork: weakPatterns(scoped, 10).map(describeLift),
+    coverage: compactLifts(scoped).coverage,
     all: all.map(describeLift),
   }
 }
