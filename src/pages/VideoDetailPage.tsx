@@ -154,12 +154,18 @@ export function VideoDetailPage() {
         <Card title="Curva de retención" subtitle="Qué porcentaje sigue mirando en cada segundo" icon="clock">
           {detailLoading ? (
             <div style={{ color: COLORS.dim, fontSize: 13 }}>Cargando…</div>
-          ) : detail?.curve ? (
-            <RetentionChart curve={detail.curve} durationSeconds={video.duration} structure={content?.structure ?? null} />
+          ) : detail?.curve?.length ? (
+            <RetentionChart curve={detail.curve} durationSeconds={video.duration} structure={content?.structure ?? null} segments={content?.transcriptSegments ?? []} />
           ) : (
             <div style={{ color: COLORS.dim, fontSize: 13, lineHeight: 1.5 }}>
               Sin curva todavía. YouTube y TikTok la entregan (Analytics API / userscript); Instagram no la expone por API.
             </div>
+          )}
+          {!!content?.transcriptSegments.length && (
+            <details style={{ marginTop: 12 }}>
+              <summary>Transcripción por segundo</summary>
+              {content.transcriptSegments.map((s, i) => <p key={i}>{s.start}–{s.end} s · {s.text}</p>)}
+            </details>
           )}
         </Card>
       </div>

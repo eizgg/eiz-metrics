@@ -11,6 +11,7 @@ interface ContentRow {
   audio_title: string | null
   thumbnail_url: string | null
   transcript: string | null
+  transcript_segments: VideoContent['transcriptSegments'] | null
   hook_text: string | null
   hook_type: string | null
   format: string | null
@@ -90,6 +91,7 @@ async function fetchDetail(videoId: string): Promise<VideoDetail> {
       audioTitle: c.audio_title,
       thumbnailUrl: c.thumbnail_url,
       transcript: c.transcript,
+      transcriptSegments: c.transcript_segments ?? [],
       hookText: c.hook_text,
       hookType: c.hook_type,
       format: c.format,

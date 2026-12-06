@@ -1,10 +1,12 @@
 import { Area, AreaChart, CartesianGrid, ReferenceArea, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { largestRetentionDrop } from '../utils/retentionDrop'
 import { ChartTooltip } from './ChartTooltip'
-import type { RetentionCurvePoint, StructureBeat } from '../types/content'
+import type { RetentionCurvePoint, StructureBeat, TranscriptSegment } from '../types/content'
 
 interface RetentionChartProps {
   curve: RetentionCurvePoint[]
   durationSeconds: number | null
+  segments: TranscriptSegment[]
   structure: StructureBeat[] | null
 }
 
@@ -25,9 +27,13 @@ export function toChartPoints(curve: RetentionCurvePoint[], durationSeconds: num
     .map((p) => ({ x: Math.round(p.t * scale * 10) / 10, retention: Math.round(p.ratio * 1000) / 10 }))
 }
 
-export function RetentionChart({ curve, durationSeconds, structure }: RetentionChartProps) {
+export function RetentionChart({ curve, durationSeconds, structure, segments }: RetentionChartProps) {
   const data = toChartPoints(curve, durationSeconds)
   const unit = durationSeconds !== null || Math.max(...curve.map((p) => p.t)) > 1 ? 's' : '%'
+
+  const drop = largestRetentionDrop(data)
+  const beats = unit === 's' ? structure : null
+  const lines = drop && unit === 's' ? segments.filter((s) => s.end > drop.start && s.start < drop.end) : []
 
   return (
     <div>
@@ -40,7 +46,7 @@ export function RetentionChart({ curve, durationSeconds, structure }: RetentionC
             </linearGradient>
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="rgba(168,85,247,0.08)" />
-          {structure?.map((b, i) => (
+          {beats?.map((b, i) => (
             <ReferenceArea key={`${b.beat}-${i}`} x1={b.start} x2={b.end} fill={BEAT_COLORS[b.beat] ?? '#a855f7'} fillOpacity={0.1} />
           ))}
           <XAxis dataKey="x" type="number" domain={[0, 'dataMax']} tickFormatter={(v: number) => `${v}${unit}`} tick={{ fill: '#6b7280', fontSize: 11 }} axisLine={false} tickLine={false} />
@@ -49,9 +55,16 @@ export function RetentionChart({ curve, durationSeconds, structure }: RetentionC
           <Area type="monotone" dataKey="retention" name="Retención" stroke="#a855f7" strokeWidth={2} fill="url(#grad-retention)" dot={false} />
         </AreaChart>
       </ResponsiveContainer>
-      {structure && structure.length > 0 && (
+      {drop && (
+        <div style={{ marginTop: 10 }}>
+          <strong>Mayor caída entre mediciones</strong>
+          <div>{drop.start}–{drop.end} {unit} · de {drop.from}% a {drop.to}% ({(drop.from - drop.to).toFixed(1)} puntos porcentuales)</div>
+          {lines.length > 0 && <p>Transcripción en ese tramo: «{lines.map((s) => s.text).join(' ')}»</p>}
+        </div>
+      )}
+      {beats && beats.length > 0 && (
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 8 }}>
-          {structure.map((b, i) => (
+          {beats.map((b, i) => (
             <span key={i} style={{ fontSize: 12, color: BEAT_COLORS[b.beat] ?? '#9ca3af' }}>
               ● {b.beat} ({b.start}–{b.end}s)
             </span>
