@@ -245,7 +245,7 @@ describe('herramientas MCP (protocolo en memoria)', () => {
   it('get_patterns no lista muestras chicas salvo que se pidan, y filtra por atributo', async () => {
     const db = seed()
     const client = await connect(db, await resolveScope(db.client(), 'eiz'))
-    type Body = { all: Array<{ value: string }>; coverage: { total: number; withSample: number } }
+    type Body = { all: Array<{ value: string }>; works: Array<{ value: string }>; doesNotWork: Array<{ value: string }>; coverage: { total: number; withSample: number } }
     const base = JSON.parse(text(await client.callTool({ name: 'get_patterns', arguments: {} }))) as Body
     expect(base.all.map((l) => l.value)).toEqual(['pregunta', 'mañana'])
     expect(base.coverage).toMatchObject({ total: 3, withSample: 2 })
@@ -253,6 +253,9 @@ describe('herramientas MCP (protocolo en memoria)', () => {
     expect(withLow.all).toHaveLength(3)
     const hooks = JSON.parse(text(await client.callTool({ name: 'get_patterns', arguments: { attribute: 'hook' } }))) as Body
     expect(hooks.all.map((l) => l.value)).toEqual(['pregunta'])
+    // works/doesNotWork respetan el filtro: 'mañana' (horario) no aparece al pedir solo hooks
+    expect(hooks.works.map((l) => l.value)).toEqual(['pregunta'])
+    expect(hooks.doesNotWork).toEqual([])
   })
 
   it('sin perfil o sin migraciones devuelve un error explicativo, no rompe', async () => {
