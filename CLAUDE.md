@@ -75,6 +75,7 @@ create table public.follower_counts (
 | 0009 | `claim_analysis_job()` recupera jobs `running` abandonados (>30 min): reencola o falla tras 3 intentos |
 | 0010 | Perfil del creador configurable (`niche`, `region`, `language`, `goals`, `current_focus` con vencimiento, `content_formats`, `inspirations`); `ai_analyses` (caché de todo lo que genera la IA, con hash de entradas y TTL); `creator_suggestions` (creadores del nicho sugeridos). Quita `ZN` del perfil de EIZ |
 | 0011 | `claim_analysis_job()` toma primero los videos publicados más recientemente (antes FIFO: el backlog de virales viejos tapaba lo nuevo) |
+| 0013 | `video_scores.basis`: qué ventana se usó para el índice de vistas (`7d`, `72h`, `24h`, `lifetime` = acumulado). Sin la migración el pipeline guarda sin la columna y el front la deduce de las velocidades |
 
 Reglas: todo INSERT de ingesta y análisis va con `service_role`; el front solo lee (y edita `video_content`, `insights`, ideas, competidores propios, su `account_profiles` y el estado de `creator_suggestions`). El código funciona también **antes** de aplicar las migraciones (modo legado: env vars, sin filtro por cuenta, tablas faltantes se ignoran).
 

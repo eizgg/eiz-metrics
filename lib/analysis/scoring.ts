@@ -18,34 +18,20 @@ import type { AnalysisVideo, Classification, IndexSet, VideoScore } from './type
 export const BASELINE_SIZE = 30 // últimos N videos de la misma plataforma
 export const MIN_BASELINE = 3 // mínimo de videos comparables para dar un índice
 
-export function classify(index: number | null): Classification {
-  if (index === null) return 'normal'
+export function classify(index: number | null): Classification | null {
+  if (index === null) return null
   if (index > 2.5) return 'exploto'
   if (index > 1.3) return 'arriba'
   if (index < 0.7) return 'abajo'
   return 'normal'
 }
 
-export interface WindowViews {
-  views: number
-  basis: VideoScore['basis']
-}
-
-// Views comparables: a 7 días si se puede; si no, la ventana disponible (provisorio)
-export function comparableViews(video: AnalysisVideo, now: Date): WindowViews | null {
-  const latest = latestPoint(video.series)
-  if (!latest) return null
-  const v7 = velocity7d(video.series, video.publishedAt)
-  if (v7 !== null) return { views: v7, basis: '7d' }
-  // Video con < 7 días: usamos lo que llevan hasta ahora (provisorio)
-  if (ageDays(video.publishedAt, now) < 7) return { views: latest.views, basis: 'partial' }
-  // Video viejo sin serie temporal que cubra los 7 días: views totales como aproximación
-  return { views: latest.views, basis: 'lifetime' }
-}
+type Window = '7d' | '72h' | '24h'
 
 interface VideoFacts {
   video: AnalysisVideo
-  window: WindowViews | null
+  views: Record<Window, number | null>
+  matureViews: number | null
   engagement: number | null
   retention: number | null
   save: number | null
@@ -53,11 +39,16 @@ interface VideoFacts {
   conversion: number | null
 }
 
-function factsOf(video: AnalysisVideo, now: Date): VideoFacts {
+function factsOf(video: AnalysisVideo): VideoFacts {
   const latest = latestPoint(video.series)
   return {
     video,
-    window: comparableViews(video, now),
+    views: {
+      '7d': velocity7d(video.series, video.publishedAt),
+      '72h': velocity72h(video.series, video.publishedAt),
+      '24h': velocity24h(video.series, video.publishedAt),
+    },
+    matureViews: latest && ageDays(video.publishedAt, new Date(latest.fetchedAt)) >= 7 ? latest.views : null,
     engagement: latest && latest.views > 0 ? engagementRate(latest) : null,
     retention: latest ? retention(latest, video.durationSeconds) : null,
     save: latest && latest.views > 0 ? saveRate(latest) : null,
@@ -77,10 +68,10 @@ function indexAgainst(value: number | null, baseline: Array<number | null>): num
 
 /**
  * Calcula el score de todos los videos. La baseline de cada video son los últimos
- * BASELINE_SIZE videos (excluyéndolo) de su misma plataforma.
+ * BASELINE_SIZE videos anteriores de su misma plataforma.
  */
 export function scoreVideos(videos: AnalysisVideo[], now: Date = new Date()): VideoScore[] {
-  const facts = videos.map((v) => factsOf(v, now))
+  const facts = videos.map(factsOf)
   const byPlatform = new Map<string, VideoFacts[]>()
   for (const f of facts) {
     const list = byPlatform.get(f.video.platform) ?? []
@@ -93,11 +84,26 @@ export function scoreVideos(videos: AnalysisVideo[], now: Date = new Date()): Vi
 
   return facts.map((f) => {
     const peers = (byPlatform.get(f.video.platform) ?? [])
-      .filter((p) => p.video.id !== f.video.id)
+      .filter((p) => Date.parse(p.video.publishedAt) < Date.parse(f.video.publishedAt))
       .slice(0, BASELINE_SIZE)
 
+    // Se prueba cada ventana con dato (7d, 72h, 24h) y, si ninguna tiene 3 pares comparables, el acumulado.
+    // Un video con serie de 7 días cuyos pares son historial importado (un snapshot tardío) se compara por acumulado.
+    const window = (['7d', '72h', '24h'] as const).find((key) => f.views[key] !== null)
+    const age = ageDays(f.video.publishedAt, now)
+    let performance: number | null = null
+    let used: VideoScore['basis'] | null = null
+    for (const key of ['7d', '72h', '24h'] as const) {
+      if (f.views[key] === null) continue
+      performance = indexAgainst(f.views[key], peers.map((p) => p.views[key]))
+      if (performance !== null) { used = key; break }
+    }
+    if (performance === null) {
+      performance = indexAgainst(f.matureViews, peers.map((p) => p.matureViews))
+      if (performance !== null) used = 'lifetime'
+    }
     const indices: IndexSet = {
-      performance: indexAgainst(f.window?.views ?? null, peers.map((p) => p.window?.views ?? null)),
+      performance,
       retention: indexAgainst(f.retention, peers.map((p) => p.retention)),
       engagement: indexAgainst(f.engagement, peers.map((p) => p.engagement)),
       save: indexAgainst(f.save, peers.map((p) => p.save)),
@@ -105,15 +111,15 @@ export function scoreVideos(videos: AnalysisVideo[], now: Date = new Date()): Vi
       followerConversion: indexAgainst(f.conversion, peers.map((p) => p.conversion)),
     }
 
-    const basis = f.window?.basis ?? 'partial'
+    const basis = used ?? window ?? (f.video.series.length > 0 && ageDays(f.video.publishedAt, now) >= 7 ? 'lifetime' : 'partial')
     return {
       videoId: f.video.id,
-      provisional: basis !== '7d',
+      provisional: age < 7,
       basis,
-      ageDays: Math.round(ageDays(f.video.publishedAt, now) * 100) / 100,
-      velocity24h: velocity24h(f.video.series, f.video.publishedAt),
-      velocity72h: velocity72h(f.video.series, f.video.publishedAt),
-      velocity7d: velocity7d(f.video.series, f.video.publishedAt),
+      ageDays: Math.round(age * 100) / 100,
+      velocity24h: f.views['24h'],
+      velocity72h: f.views['72h'],
+      velocity7d: f.views['7d'],
       indices,
       classification: classify(indices.performance),
     }

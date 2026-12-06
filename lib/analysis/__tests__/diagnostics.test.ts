@@ -66,7 +66,8 @@ describe('runDiagnostics', () => {
   it('detecta franja horaria ganadora (19-22hs AR = 22-01 UTC)', () => {
     const prime = [1, 3, 5].map((d) => makeVideo(`n${d}`, `2026-08-0${d}T23:00:00Z`, 3000))
     const rest = [2, 4, 6, 8].map((d) => makeVideo(`d${d}`, `2026-08-0${d}T15:00:00Z`, 1000))
-    const videos = [...prime, ...rest]
+    const history = [1, 2, 3].map((d) => makeVideo('prev' + d, `2026-07-0${d}T15:00:00Z`, 1000))
+    const videos = [...history, ...prime, ...rest]
     const d = runDiagnostics({ videos, scores: scoreVideos(videos, NOW), now: NOW })
     expect(d.find((x) => x.id === 'franja_horaria')).toBeDefined()
   })

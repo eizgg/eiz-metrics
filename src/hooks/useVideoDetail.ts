@@ -35,6 +35,7 @@ interface ScoreRow {
   velocity_24h: number | null
   velocity_72h: number | null
   velocity_7d: number | null
+  basis?: VideoScoreRow['basis']
   performance_index: number | null
   retention_index: number | null
   engagement_index: number | null
@@ -114,6 +115,7 @@ async function fetchDetail(videoId: string): Promise<VideoDetail> {
       velocity24h: s.velocity_24h,
       velocity72h: s.velocity_72h,
       velocity7d: s.velocity_7d,
+      basis: s.basis ?? null,
       performanceIndex: s.performance_index,
       retentionIndex: s.retention_index,
       engagementIndex: s.engagement_index,

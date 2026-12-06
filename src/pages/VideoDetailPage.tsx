@@ -8,6 +8,7 @@ import { RetentionChart } from '../components/RetentionChart'
 import { useBasePath } from '../components/Layout'
 import { AiPanel, TrustNote } from '../components/ai'
 import { CLASS_LABEL } from '../components/VideoRow'
+import type { VideoScoreRow } from '../types/content'
 import { Button, Callout, Card, COLORS, EmptyState, Field, Icon, MONO, PLATFORM_COLORS, PLATFORM_LABELS, PageHeader, PageSkeleton, Pill, inputStyle, liftColor } from '../components/ui'
 import { useDashboardVideos } from '../hooks/useDashboardData'
 import { useIsMobile } from '../hooks/useMediaQuery'
@@ -22,6 +23,14 @@ const CTA_TYPES = ['seguir', 'comentar', 'escuchar_tema', 'compartir', 'ninguno'
 const FORMATS = ['talking_head', 'caminando', 'estudio', 'performance', 'lyric', 'vlog', 'sketch', 'otro']
 
 const SENTIMENT_COLOR: Record<string, string> = { positivo: COLORS.good, neutral: COLORS.muted, negativo: COLORS.bad }
+
+const BASIS_LABEL: Record<string, string> = { '7d': ' · 7 días', '72h': ' · 72 h', '24h': ' · 24 h', lifetime: ' · acumulado' }
+
+// Ventana usada para el índice. Los scores de antes de la migración 0013 no la guardan: se deduce de las velocidades.
+function basisLabel(score: VideoScoreRow): string {
+  if (score.basis) return BASIS_LABEL[score.basis] ?? ''
+  return score.velocity7d != null ? ' · 7 días' : score.velocity72h != null ? ' · 72 h' : score.velocity24h != null ? ' · 24 h' : ' · acumulado'
+}
 
 export function VideoDetailPage() {
   const { id } = useParams()
@@ -94,9 +103,10 @@ export function VideoDetailPage() {
         eyebrow={PLATFORM_LABELS[video.platform] ?? video.platform}
         right={
           <>
-            {score?.classification && (
-              <Pill color={liftColor(score.performanceIndex)} size="md" icon={score.classification === 'exploto' ? 'flame' : undefined} title={score.provisional ? 'Provisorio: el video tiene menos de 7 días' : 'Comparado con la mediana de tu cuenta'}>
-                {CLASS_LABEL[score.classification]}{score.provisional ? ' · provisorio' : ''}
+            {score && score.performanceIndex === null && <Pill size="md">Sin comparación disponible</Pill>}
+            {score?.performanceIndex != null && score.classification && (
+              <Pill color={liftColor(score.performanceIndex)} size="md" icon={score.classification === 'exploto' ? 'flame' : undefined} title={score.provisional ? 'Comparación provisional de vistas a 24 o 72 horas' : 'Comparado con la mediana de tu cuenta'}>
+                {CLASS_LABEL[score.classification]}{basisLabel(score)}{score.provisional ? ' · provisorio' : ''}
               </Pill>
             )}
             {video.url && (

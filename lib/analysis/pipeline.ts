@@ -10,6 +10,7 @@ import { buildReportFacts, narrateReport } from './report.js'
 import { scoreVideos } from './scoring.js'
 import { enqueueUnanalyzed } from '../video-analysis/queue.js'
 import { withAiCache } from '../ai/cache.js'
+import { isMissingSchema } from '../ingest/persist.js'
 import { loadProfile } from '../strategy/persist.js'
 import { describeCreator } from '../strategy/types.js'
 import type { AnalysisPlatform, AnalysisVideo, ContentAttrs, MetricPoint, RetentionPoint } from './types.js'
@@ -128,16 +129,19 @@ export async function runAccountAnalysis(supabase: SupabaseClient, accountId: st
   if (videos.length === 0) return { videos: 0, scores: 0, lifts: 0, insights: 0, alerts: 0, queued: 0 }
 
   const scores = scoreVideos(videos, now)
-  const { error: scoreErr } = await supabase.from('video_scores').upsert(
-    scores.map((s) => ({
+  const scoreRows = scores.map((s) => ({
       video_id: s.videoId, computed_at: now.toISOString(), provisional: s.provisional, age_days: s.ageDays,
       velocity_24h: s.velocity24h, velocity_72h: s.velocity72h, velocity_7d: s.velocity7d,
       performance_index: s.indices.performance, retention_index: s.indices.retention, engagement_index: s.indices.engagement,
       save_index: s.indices.save, share_index: s.indices.share, follower_conversion_index: s.indices.followerConversion,
-      classification: s.classification,
-    })),
-    { onConflict: 'video_id' }
-  )
+      classification: s.classification, basis: s.basis,
+    }))
+  let { error: scoreErr } = await supabase.from('video_scores').upsert(scoreRows, { onConflict: 'video_id' })
+  if (isMissingSchema(scoreErr)) {
+    // Sin la migración 0013: se guarda sin la columna basis
+    const legacy = scoreRows.map(({ basis: _basis, ...row }) => row)
+    ;({ error: scoreErr } = await supabase.from('video_scores').upsert(legacy, { onConflict: 'video_id' }))
+  }
   if (scoreErr) throw new Error(`video_scores: ${scoreErr.message}`)
 
   const lifts = computeAttributeLift(videos, scores)
