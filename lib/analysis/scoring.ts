@@ -31,6 +31,7 @@ type Window = '7d' | '72h' | '24h'
 interface VideoFacts {
   video: AnalysisVideo
   views: Record<Window, number | null>
+  matureViews: number | null
   engagement: number | null
   retention: number | null
   save: number | null
@@ -47,6 +48,7 @@ function factsOf(video: AnalysisVideo): VideoFacts {
       '72h': velocity72h(video.series, video.publishedAt),
       '24h': velocity24h(video.series, video.publishedAt),
     },
+    matureViews: latest && ageDays(video.publishedAt, new Date(latest.fetchedAt)) >= 7 ? latest.views : null,
     engagement: latest && latest.views > 0 ? engagementRate(latest) : null,
     retention: latest ? retention(latest, video.durationSeconds) : null,
     save: latest && latest.views > 0 ? saveRate(latest) : null,
@@ -86,8 +88,9 @@ export function scoreVideos(videos: AnalysisVideo[], now: Date = new Date()): Vi
       .slice(0, BASELINE_SIZE)
 
     const window = (['7d', '72h', '24h'] as const).find((key) => f.views[key] !== null)
+    const age = ageDays(f.video.publishedAt, now)
     const indices: IndexSet = {
-      performance: window ? indexAgainst(f.views[window], peers.map((p) => p.views[window])) : null,
+      performance: window ? indexAgainst(f.views[window], peers.map((p) => p.views[window])) : indexAgainst(f.matureViews, peers.map((p) => p.matureViews)),
       retention: indexAgainst(f.retention, peers.map((p) => p.retention)),
       engagement: indexAgainst(f.engagement, peers.map((p) => p.engagement)),
       save: indexAgainst(f.save, peers.map((p) => p.save)),
@@ -98,9 +101,9 @@ export function scoreVideos(videos: AnalysisVideo[], now: Date = new Date()): Vi
     const basis = window ?? (f.video.series.length > 0 && ageDays(f.video.publishedAt, now) >= 7 ? 'lifetime' : 'partial')
     return {
       videoId: f.video.id,
-      provisional: basis !== '7d',
+      provisional: age < 7,
       basis,
-      ageDays: Math.round(ageDays(f.video.publishedAt, now) * 100) / 100,
+      ageDays: Math.round(age * 100) / 100,
       velocity24h: f.views['24h'],
       velocity72h: f.views['72h'],
       velocity7d: f.views['7d'],

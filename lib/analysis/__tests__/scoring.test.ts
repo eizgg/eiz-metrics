@@ -72,7 +72,11 @@ describe('scoreVideos', () => {
   it('usa views totales para un video viejo sin serie que cubra 7 días', () => {
     const old = { ...makeVideo('old', '2026-06-01T00:00:00Z', 800), series: [point('2026-09-30T00:00:00Z', 800)] }
     const s = scoreVideos([...base, old], NOW).find((x) => x.videoId === 'old')!
+    const historic = { ...old, id: 'historic', publishedAt: '2026-09-01T00:00:00Z' }
+    const result = scoreVideos([...base, historic], NOW).at(-1)!
+    expect(result.indices.performance).toBe(0.8)
+    expect(result.provisional).toBe(false)
     expect(s.basis).toBe('lifetime')
-    expect(s.provisional).toBe(true)
+    expect(s.provisional).toBe(false)
   })
 })

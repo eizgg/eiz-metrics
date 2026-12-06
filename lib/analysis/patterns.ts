@@ -107,13 +107,13 @@ export function computeAttributeLift(
       const scored = members.filter((v) => perf(v) !== null)
       const perfs = scored.map(perf).filter((x): x is number => x !== null)
       const medPerf = median(perfs)
-      const rets = members
+      const rets = scored
         .map((m) => {
           const l = latestPoint(m.series)
           return l ? retention(l, m.durationSeconds) : null
         })
         .filter((x): x is number => x !== null)
-      const saves = members
+      const saves = scored
         .map((m) => {
           const l = latestPoint(m.series)
           return l && l.views > 0 ? saveRate(l) : null

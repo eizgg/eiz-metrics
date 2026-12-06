@@ -94,10 +94,10 @@ export function VideoDetailPage() {
         eyebrow={PLATFORM_LABELS[video.platform] ?? video.platform}
         right={
           <>
-            {score && score.performanceIndex === null && <Pill size="md">Referencia insuficiente</Pill>}
+            {score && score.performanceIndex === null && <Pill size="md">Sin comparación disponible</Pill>}
             {score?.performanceIndex != null && score.classification && (
               <Pill color={liftColor(score.performanceIndex)} size="md" icon={score.classification === 'exploto' ? 'flame' : undefined} title={score.provisional ? 'Comparación provisional de vistas a 24 o 72 horas' : 'Comparado con la mediana de tu cuenta'}>
-                {CLASS_LABEL[score.classification]}{score.provisional ? ' · provisorio' : ''}
+                {CLASS_LABEL[score.classification]}{score.velocity7d != null ? ' · 7 días' : score.velocity72h != null ? ' · 72 h' : score.velocity24h != null ? ' · 24 h' : ' · acumulado'}{score.provisional ? ' · provisorio' : ''}
               </Pill>
             )}
             {video.url && (
