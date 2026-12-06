@@ -64,3 +64,7 @@ supabase/     migraciones SQL
 worker/       worker de análisis de video (Docker, fuera de Vercel)
 docs/         prompt maestro v2 y estado
 ```
+
+### Cómo leer el índice de vistas
+
+El índice compara con hasta 30 publicaciones anteriores de la misma plataforma y requiere tres pares con datos. Por eso las primeras tres publicaciones pueden aportar métricas descriptivas aunque todavía carezcan de clasificación. La ventana es de 7 días, 72 horas o 24 horas según la serie disponible. Para el historial importado con mediciones tardías, «acumulado» compara totales observados después de la primera semana. La antigüedad de esas mediciones puede variar entre videos. Los scores son provisorios durante la primera semana.

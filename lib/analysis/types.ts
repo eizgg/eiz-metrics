@@ -58,11 +58,11 @@ export interface IndexSet {
 export interface VideoScore {
   videoId: string
   provisional: boolean
-  basis: '7d' | 'partial' | 'lifetime'
+  basis: '24h' | '72h' | '7d' | 'partial' | 'lifetime'
   ageDays: number
   velocity24h: number | null
   velocity72h: number | null
   velocity7d: number | null
   indices: IndexSet
-  classification: Classification
+  classification: Classification | null
 }

@@ -6,6 +6,7 @@ interface Err { code?: string; message: string }
 interface Result { data: Row[] | Row | null; error: Err | null }
 
 export class FakeDb {
+  maxSelectRows = Infinity
   tables = new Map<string, Row[]>()
   // Columnas "inexistentes" por tabla (simula una migración sin aplicar) y tablas faltantes
   missingColumns = new Map<string, Set<string>>()
@@ -93,7 +94,7 @@ class Query implements PromiseLike<Result> {
         return (x < y ? -1 : x > y ? 1 : 0) * (o.asc ? 1 : -1)
       })
     }
-    if (this.max !== null) matched = matched.slice(0, this.max)
+    matched = matched.slice(0, Math.min(this.max ?? Infinity, this.db.maxSelectRows))
     return { data: this.single ? matched[0] ?? null : matched, error: null }
   }
 

@@ -104,15 +104,18 @@ export function computeAttributeLift(
       }
     }
     for (const [value, members] of groups) {
-      const perfs = members.map(perf).filter((x): x is number => x !== null)
+      const scored = members.filter((v) => perf(v) !== null)
+      // Sin ningún video con índice el grupo no aporta evidencia: no se guarda una fila con n=0
+      if (scored.length === 0) continue
+      const perfs = scored.map(perf).filter((x): x is number => x !== null)
       const medPerf = median(perfs)
-      const rets = members
+      const rets = scored
         .map((m) => {
           const l = latestPoint(m.series)
           return l ? retention(l, m.durationSeconds) : null
         })
         .filter((x): x is number => x !== null)
-      const saves = members
+      const saves = scored
         .map((m) => {
           const l = latestPoint(m.series)
           return l && l.views > 0 ? saveRate(l) : null
@@ -122,13 +125,13 @@ export function computeAttributeLift(
       out.push({
         attribute,
         value,
-        n: members.length,
+        n: perfs.length,
         medianPerformance: round2(medPerf),
         medianRetention: round2(median(rets)),
         medianSaveRate: median(saves) === null ? null : Math.round((median(saves) as number) * 10000) / 10000,
         lift: medPerf !== null && overall !== null && overall > 0 ? round2(medPerf / overall) : null,
-        lowSample: members.length < minN,
-        videoIds: members.map((m) => m.id),
+        lowSample: perfs.length < minN,
+        videoIds: scored.map((m) => m.id),
       })
     }
   }

@@ -14,7 +14,14 @@ describe('retentionAt', () => {
   })
   it('acepta t en segundos', () => {
     const seconds = [{ t: 0, ratio: 1 }, { t: 9, ratio: 0.5 }, { t: 30, ratio: 0.2 }]
-    expect(retentionAt(seconds, 0.3)).toBeCloseTo(0.5)
+    expect(retentionAt(seconds, 0.3, 30)).toBeCloseTo(0.5)
+  })
+  it('ubica una curva parcial por la duración real y respeta su cobertura', () => {
+    const partial = [{ t: 0, ratio: 1 }, { t: 9, ratio: 0.5 }, { t: 15, ratio: 0.4 }]
+    expect(retentionAt(partial, 0.3, 30)).toBe(0.5)
+    expect(retentionAt(partial, 0.6, 30)).toBeNull()
+    expect(retentionAt(partial, 0.3, null)).toBeNull()
+    expect(retentionAt([{ t: 0.4, ratio: 0.6 }], 0.3)).toBeNull()
   })
   it('devuelve null sin datos', () => {
     expect(retentionAt([], 0.3)).toBeNull()
@@ -59,7 +66,8 @@ describe('runDiagnostics', () => {
   it('detecta franja horaria ganadora (19-22hs AR = 22-01 UTC)', () => {
     const prime = [1, 3, 5].map((d) => makeVideo(`n${d}`, `2026-08-0${d}T23:00:00Z`, 3000))
     const rest = [2, 4, 6, 8].map((d) => makeVideo(`d${d}`, `2026-08-0${d}T15:00:00Z`, 1000))
-    const videos = [...prime, ...rest]
+    const history = [1, 2, 3].map((d) => makeVideo('prev' + d, `2026-07-0${d}T15:00:00Z`, 1000))
+    const videos = [...history, ...prime, ...rest]
     const d = runDiagnostics({ videos, scores: scoreVideos(videos, NOW), now: NOW })
     expect(d.find((x) => x.id === 'franja_horaria')).toBeDefined()
   })

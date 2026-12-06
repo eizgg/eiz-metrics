@@ -28,7 +28,7 @@ interface CurveRow { video_id: string; fetched_at: string; points: RetentionPoin
 
 const CHUNK = 100
 
-async function inChunks<T>(ids: string[], fn: (chunk: string[]) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
+async function inChunks<T>(ids: string[], fn: (chunk: string[]) => PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>): Promise<T[]> {
   const out: T[] = []
   for (let i = 0; i < ids.length; i += CHUNK) {
     const { data, error } = await fn(ids.slice(i, i + CHUNK))
@@ -38,23 +38,65 @@ async function inChunks<T>(ids: string[], fn: (chunk: string[]) => PromiseLike<{
   return out
 }
 
+// Avanzar por clave primaria evita desplazar páginas si llegan snapshots entre lecturas.
+async function readPages<T extends { id: string }>(
+  table: string,
+  page: (after: string | null) => PromiseLike<{ data: T[] | null; error: { message: string; code?: string } | null }>
+): Promise<T[]> {
+  const rows: T[] = []
+  let after: string | null = null
+  for (;;) {
+    const { data, error } = await page(after)
+    if (error) throw Object.assign(new Error(`${table}: ${error.message}`), { code: error.code })
+    if (!data?.length) return rows
+    rows.push(...data)
+    after = data[data.length - 1].id
+  }
+}
+
 export async function loadAnalysisVideos(supabase: SupabaseClient, accountId: string): Promise<AnalysisVideo[]> {
   const { data: pas, error: paErr } = await supabase.from('platform_accounts').select('id').eq('account_id', accountId)
   if (paErr) throw new Error(`platform_accounts: ${paErr.message}`)
   const paIds = ((pas ?? []) as Array<{ id: string }>).map((p) => p.id)
   if (paIds.length === 0) return []
 
-  const { data: vids, error: vErr } = await supabase
-    .from('videos').select('id, platform, title, duration_seconds, published_at').in('platform_account_id', paIds)
-  if (vErr) throw new Error(`videos: ${vErr.message}`)
-  const videos = ((vids ?? []) as VideoRow[]).filter((v) => v.published_at)
+  const vids = await readPages<VideoRow>('videos', (after) => {
+    const query = supabase.from('videos').select('id, platform, title, duration_seconds, published_at')
+      .in('platform_account_id', paIds).order('id').limit(500)
+    return after ? query.gt('id', after) : query
+  })
+  const videos = vids.filter((v) => v.published_at)
   const ids = videos.map((v) => v.id)
 
-  const metrics = await inChunks<MetricRow>(ids, (c) => supabase.from('video_metrics').select('*').in('video_id', c))
+  const metrics: MetricRow[] = []
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const chunk = ids.slice(i, i + CHUNK)
+    const rows = await readPages<MetricRow & { id: string }>('video_metrics', (after) => {
+      const query = supabase.from('video_metrics').select('*').in('video_id', chunk).order('id').limit(500)
+      return after ? query.gt('id', after) : query
+    })
+    for (const row of rows) metrics.push(row)
+  }
   const contents = await inChunks<ContentRow>(ids, (c) => supabase.from('video_content').select('video_id, hook_type, format, topic, topics, tone, cta_type, audio_type, location_type, hashtags').in('video_id', c))
     .catch(() => [] as ContentRow[]) // la tabla puede no existir todavía
-  const curves = await inChunks<CurveRow>(ids, (c) => supabase.from('video_retention_curves').select('video_id, fetched_at, points').in('video_id', c).order('fetched_at', { ascending: false }))
-    .catch(() => [] as CurveRow[])
+  const curveBy = new Map<string, CurveRow>()
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const chunk = ids.slice(i, i + CHUNK)
+    try {
+      const curves = await readPages<CurveRow & { id: string }>('video_retention_curves', (after) => {
+        const query = supabase.from('video_retention_curves').select('id, video_id, fetched_at, points')
+          .in('video_id', chunk).order('id').limit(500)
+        return after ? query.gt('id', after) : query
+      })
+      for (const curve of curves) {
+        const previous = curveBy.get(curve.video_id)
+        if (!previous || Date.parse(curve.fetched_at) >= Date.parse(previous.fetched_at)) curveBy.set(curve.video_id, curve)
+      }
+    } catch (err) {
+      if (['42P01', 'PGRST205'].includes((err as { code?: string }).code ?? '')) break
+      throw err
+    }
+  }
 
   const seriesBy = new Map<string, MetricPoint[]>()
   for (const m of metrics) {
@@ -74,12 +116,9 @@ export async function loadAnalysisVideos(supabase: SupabaseClient, accountId: st
       ctaType: c.cta_type, audioType: c.audio_type, locationType: c.location_type, hashtags: c.hashtags ?? [],
     })
   }
-  const curveBy = new Map<string, RetentionPoint[]>()
-  for (const c of curves) if (!curveBy.has(c.video_id)) curveBy.set(c.video_id, c.points)
-
   return videos.map((v) => ({
     id: v.id, platform: v.platform, title: v.title, publishedAt: v.published_at as string, durationSeconds: v.duration_seconds,
-    series: seriesBy.get(v.id) ?? [], content: contentBy.get(v.id) ?? null, retentionCurve: curveBy.get(v.id) ?? null,
+    series: seriesBy.get(v.id) ?? [], content: contentBy.get(v.id) ?? null, retentionCurve: curveBy.get(v.id)?.points ?? null,
   }))
 }
 
@@ -114,16 +153,19 @@ export async function runAccountAnalysis(supabase: SupabaseClient, accountId: st
   if (videos.length === 0) return { videos: 0, scores: 0, lifts: 0, insights: 0, alerts: 0, queued: 0 }
 
   const scores = scoreVideos(videos, now)
-  const { error: scoreErr } = await supabase.from('video_scores').upsert(
-    scores.map((s) => ({
+  const scoreRows = scores.map((s) => ({
       video_id: s.videoId, computed_at: now.toISOString(), provisional: s.provisional, age_days: s.ageDays,
       velocity_24h: s.velocity24h, velocity_72h: s.velocity72h, velocity_7d: s.velocity7d,
       performance_index: s.indices.performance, retention_index: s.indices.retention, engagement_index: s.indices.engagement,
       save_index: s.indices.save, share_index: s.indices.share, follower_conversion_index: s.indices.followerConversion,
-      classification: s.classification,
-    })),
-    { onConflict: 'video_id' }
-  )
+      classification: s.classification, basis: s.basis,
+    }))
+  let { error: scoreErr } = await supabase.from('video_scores').upsert(scoreRows, { onConflict: 'video_id' })
+  if (isMissingSchema(scoreErr)) {
+    // Sin la migración 0013: se guarda sin la columna basis
+    const legacy = scoreRows.map(({ basis: _basis, ...row }) => row)
+    ;({ error: scoreErr } = await supabase.from('video_scores').upsert(legacy, { onConflict: 'video_id' }))
+  }
   if (scoreErr) throw new Error(`video_scores: ${scoreErr.message}`)
 
   const lifts = computeAttributeLift(videos, scores)
