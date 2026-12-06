@@ -18,3 +18,11 @@ it('conserva muestras subsegundo y compara solo tramos cubiertos por el par', ()
   expect(peerLoss(points, 0.075, 0.1)).toBeCloseTo(20)
   expect(peerLoss(points, 0, 0.1)).toBeNull()
 })
+
+it('no descarta al par por un error de redondeo al escalar el tramo a su duración', () => {
+  // Curva de YouTube que arranca en t=0.01: video de 29 s (inicio 0.29 s), par de 10 s (primer punto 0.1 s)
+  const peer = toChartPoints([{ t: 0.01, ratio: 1 }, { t: 0.1, ratio: 0.7 }, { t: 1, ratio: 0.3 }], 10)
+  const start = (0.01 * 29) / 29 * 10
+  expect(start).toBeLessThan(peer[0].x) // 0.09999999999999998 < 0.1
+  expect(peerLoss(peer, start, (0.1 * 29) / 29 * 10)).toBeCloseTo(30)
+})

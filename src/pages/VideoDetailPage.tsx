@@ -33,7 +33,7 @@ export function VideoDetailPage() {
   const video = videos.find((v) => v.id === id) ?? null
   const { history } = useVideoHistory(id ?? null)
   const { detail, loading: detailLoading } = useVideoDetail(id ?? null)
-  const peers = useRetentionPeers(detail?.curve?.length && video?.duration ? video.id : null)
+  const { peers } = useRetentionPeers(detail?.curve?.length && video?.duration ? video.id : null)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
 
@@ -156,7 +156,7 @@ export function VideoDetailPage() {
           {detailLoading ? (
             <div style={{ color: COLORS.dim, fontSize: 13 }}>Cargando…</div>
           ) : detail?.curve?.length ? (
-            <RetentionChart peers={peers.data ?? []} cuts={content?.sceneTimes ?? null} curve={detail.curve} durationSeconds={video.duration} structure={content?.structure ?? null} segments={content?.transcriptSegments ?? []} />
+            <RetentionChart peers={peers} cuts={content?.sceneTimes ?? null} curve={detail.curve} durationSeconds={video.duration} structure={content?.structure ?? null} segments={content?.transcriptSegments ?? []} />
           ) : (
             <div style={{ color: COLORS.dim, fontSize: 13, lineHeight: 1.5 }}>
               Sin curva todavía. YouTube y TikTok la entregan (Analytics API / userscript); Instagram no la expone por API.

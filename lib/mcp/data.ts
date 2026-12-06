@@ -160,7 +160,7 @@ async function latestMetrics(supabase: SupabaseClient, ids: string[]): Promise<M
     let pending = part
     while (pending.length) {
       const series = await rows<LatestMetricRow>(supabase.from('video_metrics').select('*').in('video_id', pending)
-        .order('fetched_at', { ascending: false }).order('id', { ascending: false }).limit(500), 'métricas')
+        .order('fetched_at', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(500), 'métricas')
       if (!series.length) break
       for (const metric of series) if (!out.has(metric.video_id)) out.set(metric.video_id, metric)
       pending = pending.filter((id) => !out.has(id))

@@ -2,6 +2,8 @@
 // Se usa como structured output (tool use) del modelo y para validar lo que vuelve.
 
 import { z } from 'zod'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import { isMissingSchema } from '../ingest/persist.js'
 
 export const HOOK_TYPES = ['pregunta', 'afirmacion_fuerte', 'visual', 'accion', 'texto_pantalla', 'musica', 'otro'] as const
 export const FORMATS = ['talking_head', 'caminando', 'estudio', 'performance', 'lyric', 'vlog', 'sketch', 'otro'] as const
@@ -155,3 +157,15 @@ export function toContentUpdate(videoId: string, analysis: VideoAnalysis, model:
     analyzed_at: now.toISOString(),
   }
 }
+
+// Guarda el análisis. Sin la migración 0012 (columna scene_times) reintenta sin esa columna: el análisis de Claude
+// ya está pagado y no se puede perder por un campo opcional.
+export async function upsertVideoContent(supabase: SupabaseClient, update: ContentUpdate): Promise<void> {
+  let { error } = await supabase.from('video_content').upsert(update, { onConflict: 'video_id' })
+  if (isMissingSchema(error) && update.scene_times !== undefined) {
+    const { scene_times: _sceneTimes, ...legacy } = update
+    ;({ error } = await supabase.from('video_content').upsert(legacy, { onConflict: 'video_id' }))
+  }
+  if (error) throw new Error(`video_content: ${error.message}`)
+}
+

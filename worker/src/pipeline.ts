@@ -7,7 +7,7 @@ import { analyzeVideo } from '../../lib/video-analysis/analyze.js'
 import type { FrameImage } from '../../lib/video-analysis/analyze.js'
 import { cutsPerMinute, keyframeTimes, onScreenTextRatio, parseFfprobeDuration, parseSceneTimes } from '../../lib/video-analysis/ffmpeg.js'
 import type { CorrectedExample } from '../../lib/video-analysis/prompts.js'
-import { toContentUpdate } from '../../lib/video-analysis/schema.js'
+import { toContentUpdate, upsertVideoContent } from '../../lib/video-analysis/schema.js'
 import { GRAPH_API_VERSION } from '../../lib/ingest/constants.js'
 import { run, runOrThrow } from './exec.js'
 import { pickTwins } from './twins.js'
@@ -291,8 +291,7 @@ export async function processJob(supabase: SupabaseClient, job: AnalysisJob): Pr
       segments: transcript?.segments,
       language: transcript?.language,
     })
-    const { error: upErr } = await supabase.from('video_content').upsert(update, { onConflict: 'video_id' })
-    if (upErr) throw new Error(`video_content: ${upErr.message}`)
+    await upsertVideoContent(supabase, update)
 
     return { model: result.model, inputTokens: result.usage.inputTokens, outputTokens: result.usage.outputTokens, costUsd: result.usage.costUsd }
   } finally {

@@ -93,7 +93,11 @@ export async function loadCommentIntents(supabase: SupabaseClient, ids: string[]
         .in('intent', ['pregunta', 'pedido_tema']).order('id').limit(500)
       const result = await (after ? query.gt('id', after) : query)
       if (isMissingSchema(result.error)) return []
-      if (result.error) throw new Error(`video_comments: ${result.error.message}`)
+      if (result.error) {
+        // Los comentarios son un insumo secundario de los diagnósticos: un timeout no frena el análisis de la cuenta
+        console.warn(`video_comments: ${result.error.message} (se sigue sin comentarios)`)
+        return []
+      }
       const rows = result.data as Array<{ id: string; video_id: string; intent: string }>
       if (!rows.length) break
       for (const row of rows) comments.push({ videoId: row.video_id, intent: row.intent })

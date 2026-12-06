@@ -61,7 +61,7 @@ export function RetentionChart({ curve, durationSeconds, structure, segments, cu
           ))}
           <XAxis dataKey="x" type="number" domain={[0, 'dataMax']} tickFormatter={(v: number) => `${v}${unit}`} tick={{ fill: '#6b7280', fontSize: 11 }} axisLine={false} tickLine={false} />
           <YAxis domain={[0, 100]} tickFormatter={(v: number) => `${v}%`} tick={{ fill: '#6b7280', fontSize: 11 }} axisLine={false} tickLine={false} width={40} />
-          <Tooltip content={<ChartTooltip formatter={(v) => `${Number(v.toFixed(2))}%`} />} />
+          <Tooltip labelFormatter={(x) => `${formatTime(Number(Number(x).toFixed(1)))}${unit}`} content={<ChartTooltip formatter={(v) => `${Number(v.toFixed(2))}%`} />} />
           <Area type="monotone" dataKey="retention" name="Retención" stroke="#a855f7" strokeWidth={2} fill="url(#grad-retention)" dot={false} />
         </AreaChart>
       </ResponsiveContainer>
