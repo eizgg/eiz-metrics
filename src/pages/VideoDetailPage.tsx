@@ -12,7 +12,7 @@ import { Button, Callout, Card, COLORS, EmptyState, Field, Icon, MONO, PLATFORM_
 import { useDashboardVideos } from '../hooks/useDashboardData'
 import { useIsMobile } from '../hooks/useMediaQuery'
 import { useToast } from '../context/ToastContext'
-import { saveContentOverride, useVideoDetail } from '../hooks/useVideoDetail'
+import { saveContentOverride, useRetentionPeers, useVideoDetail } from '../hooks/useVideoDetail'
 import { useVideoHistory } from '../hooks/useVideoHistory'
 import { deepEngagement, saveRate, shareRate } from '../utils/metrics'
 import { engagementRate, formatDate, formatDuration, formatNumber, formatPercent, retentionColor } from '../utils/formatters'
@@ -33,6 +33,7 @@ export function VideoDetailPage() {
   const video = videos.find((v) => v.id === id) ?? null
   const { history } = useVideoHistory(id ?? null)
   const { detail, loading: detailLoading } = useVideoDetail(id ?? null)
+  const peers = useRetentionPeers(detail?.curve?.length && video?.duration ? video.id : null)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
 
@@ -155,12 +156,13 @@ export function VideoDetailPage() {
           {detailLoading ? (
             <div style={{ color: COLORS.dim, fontSize: 13 }}>Cargando…</div>
           ) : detail?.curve?.length ? (
-            <RetentionChart curve={detail.curve} durationSeconds={video.duration} structure={content?.structure ?? null} segments={content?.transcriptSegments ?? []} />
+            <RetentionChart peers={peers.data ?? []} cuts={content?.sceneTimes ?? null} curve={detail.curve} durationSeconds={video.duration} structure={content?.structure ?? null} segments={content?.transcriptSegments ?? []} />
           ) : (
             <div style={{ color: COLORS.dim, fontSize: 13, lineHeight: 1.5 }}>
               Sin curva todavía. YouTube y TikTok la entregan (Analytics API / userscript); Instagram no la expone por API.
             </div>
           )}
+          {!!content?.sceneTimes?.length && <details><summary>Cortes detectados</summary>{content.sceneTimes.map((t) => `${t} s`).join(' · ')}</details>}
           {!!content?.transcriptSegments.length && (
             <details style={{ marginTop: 12 }}>
               <summary>Transcripción por segundo</summary>

@@ -111,6 +111,7 @@ export interface ContentUpdate {
   location_type: string
   faces_present: boolean
   on_screen_text_ratio?: number
+  scene_times?: number[]
   cuts_per_minute?: number
   transcript?: string
   transcript_segments?: Array<{ start: number; end: number; text: string }>
@@ -121,6 +122,7 @@ export interface ContentUpdate {
 
 export interface MeasuredSignals {
   onScreenTextRatio?: number
+  sceneTimes?: number[]
   cutsPerMinute?: number
   transcript?: string
   segments?: Array<{ start: number; end: number; text: string }>
@@ -144,6 +146,7 @@ export function toContentUpdate(videoId: string, analysis: VideoAnalysis, model:
     location_type: analysis.location_type,
     faces_present: analysis.faces_present,
     ...(measured.onScreenTextRatio !== undefined && { on_screen_text_ratio: measured.onScreenTextRatio }),
+    ...(measured.sceneTimes !== undefined && { scene_times: measured.sceneTimes }),
     ...(measured.cutsPerMinute !== undefined && { cuts_per_minute: measured.cutsPerMinute }),
     ...(measured.transcript !== undefined && { transcript: measured.transcript }),
     ...(measured.segments !== undefined && { transcript_segments: measured.segments }),

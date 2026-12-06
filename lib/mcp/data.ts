@@ -156,9 +156,15 @@ async function latestMetrics(supabase: SupabaseClient, ids: string[]): Promise<M
       continue
     }
     if (!isMissingSchema(view.error)) throw new Error(`Leyendo métricas: ${view.error.message}`)
-    // Sin la vista (antes de 0001): la serie ordenada, se queda con la última de cada video
-    const series = await rows<LatestMetricRow>(supabase.from('video_metrics').select('*').in('video_id', part).order('fetched_at', { ascending: false }), 'métricas')
-    for (const m of series) if (!out.has(m.video_id)) out.set(m.video_id, m)
+    // Cada página resuelve el último snapshot de al menos un video, incluso si una sola serie llena la respuesta.
+    let pending = part
+    while (pending.length) {
+      const series = await rows<LatestMetricRow>(supabase.from('video_metrics').select('*').in('video_id', pending)
+        .order('fetched_at', { ascending: false }).order('id', { ascending: false }).limit(500), 'métricas')
+      if (!series.length) break
+      for (const metric of series) if (!out.has(metric.video_id)) out.set(metric.video_id, metric)
+      pending = pending.filter((id) => !out.has(id))
+    }
   }
   return out
 }

@@ -35,6 +35,7 @@ export interface VideoContent {
   ctaType: string | null
   ctaText: string | null
   onScreenTextRatio: number | null
+  sceneTimes: number[] | null
   cutsPerMinute: number | null
   facesPresent: boolean | null
   locationType: string | null
