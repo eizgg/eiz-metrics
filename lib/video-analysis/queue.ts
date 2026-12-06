@@ -23,41 +23,66 @@ export function analysisPlatforms(env: NodeJS.ProcessEnv = process.env): Set<str
   return new Set(list.length > 0 ? list : DEFAULT_ANALYSIS_PLATFORMS)
 }
 
-// Errores de la cuenta, no del video: sin créditos en la API de Anthropic, API key inválida o token de Instagram
-// caído. Reintentar no sirve hasta que se arreglen afuera, así que no gastan los intentos del job ni dejan el video
-// afuera de la cola para siempre (pasó el 30/11/2026: sin créditos, cada corrida quemaba 5 videos).
-const ACCOUNT_ERROR_PATTERNS = [
-  /credit balance is too low/i,
-  /authentication_error|invalid x-api-key|ANTHROPIC_API_KEY no configurada/i,
-  /Error validating access token|Sin credenciales de Instagram/i,
+// Errores de la cuenta, no del video: reintentar no sirve hasta que se arreglen afuera, así que no gastan los
+// intentos del job ni dejan el video afuera de la cola para siempre (pasó el 30/11/2026: sin créditos, cada corrida
+// quemaba 5 videos). Hay dos alcances:
+// - 'anthropic' (sin créditos, API key inválida): falla compartida por todos los jobs, el worker corta la corrida.
+// - 'instagram' (token vencido o sin credenciales): afecta solo a esa cuenta. Cortar la corrida trababa la cola
+//   entera (el job vuelve primero por prioridad y cada corrida moría en él), así que el job queda en pausa y el
+//   worker sigue con los demás.
+const ACCOUNT_ERROR_PATTERNS: Array<{ scope: AccountErrorScope; pattern: RegExp }> = [
+  { scope: 'anthropic', pattern: /credit balance is too low/i },
+  { scope: 'anthropic', pattern: /authentication_error|invalid x-api-key|ANTHROPIC_API_KEY no configurada/i },
+  { scope: 'instagram', pattern: /Error validating access token|Sin credenciales de Instagram/i },
 ]
 
+export type AccountErrorScope = 'anthropic' | 'instagram'
+
+export function accountErrorScope(message: string | null | undefined): AccountErrorScope | null {
+  if (!message) return null
+  return ACCOUNT_ERROR_PATTERNS.find((p) => p.pattern.test(message))?.scope ?? null
+}
+
 export function isAccountError(message: string | null | undefined): boolean {
-  return !!message && ACCOUNT_ERROR_PATTERNS.some((p) => p.test(message))
+  return accountErrorScope(message) !== null
 }
 
 export const MAX_JOB_ATTEMPTS = 3
 
-export type JobErrorOutcome = 'account' | 'retry' | 'failed'
+// 'account': error global (Anthropic), el job vuelve a la cola y el worker corta la corrida.
+// 'paused': error de la cuenta de Instagram, el job queda 'failed' sin gastar el intento (el cron lo revive) y el
+//   worker sigue con el resto.
+export type JobErrorOutcome = 'account' | 'paused' | 'retry' | 'failed'
 
 /**
- * Registra el error de un job que el worker ya reclamó (claim_analysis_job sumó un intento).
- * - Error de la cuenta: vuelve a la cola sin gastar el intento ('account': el worker corta la corrida).
- * - Error del video: reintenta hasta MAX_JOB_ATTEMPTS y después queda 'failed'.
+ * Registra el error de un job que el worker ya reclamó. `attempts` es el valor que devolvió claim_analysis_job()
+ * (ya incluye este intento): no se vuelve a leer de la tabla para que una lectura fallida no pase por último intento.
+ * Si la escritura falla, tira: el worker no informa un resultado que no quedó guardado.
  */
-export async function recordJobError(supabase: SupabaseClient, jobId: string, message: string): Promise<JobErrorOutcome> {
-  const { data } = await supabase.from('analysis_jobs').select('attempts').eq('id', jobId).maybeSingle()
-  const attempts = (data as { attempts: number } | null)?.attempts ?? MAX_JOB_ATTEMPTS
-  if (isAccountError(message)) {
-    await supabase.from('analysis_jobs').update({ status: 'queued', attempts: Math.max(0, attempts - 1), error: message, finished_at: null }).eq('id', jobId)
-    return 'account'
+export async function recordJobError(
+  supabase: SupabaseClient,
+  job: { id: string; attempts: number },
+  message: string,
+  now: Date = new Date(),
+): Promise<JobErrorOutcome> {
+  const scope = accountErrorScope(message)
+  const notSpent = Math.max(0, job.attempts - 1)
+  let patch: Record<string, unknown>
+  let outcome: JobErrorOutcome
+  if (scope === 'anthropic') {
+    patch = { status: 'queued', attempts: notSpent, error: message, finished_at: null }
+    outcome = 'account'
+  } else if (scope === 'instagram') {
+    patch = { status: 'failed', attempts: notSpent, error: message, finished_at: now.toISOString() }
+    outcome = 'paused'
+  } else {
+    const failed = job.attempts >= MAX_JOB_ATTEMPTS
+    patch = { status: failed ? 'failed' : 'queued', error: message, finished_at: failed ? now.toISOString() : null }
+    outcome = failed ? 'failed' : 'retry'
   }
-  const failed = attempts >= MAX_JOB_ATTEMPTS
-  await supabase
-    .from('analysis_jobs')
-    .update({ status: failed ? 'failed' : 'queued', error: message, finished_at: failed ? new Date().toISOString() : null })
-    .eq('id', jobId)
-  return failed ? 'failed' : 'retry'
+  const { error } = await supabase.from('analysis_jobs').update(patch).eq('id', job.id)
+  if (error) throw new Error(`analysis_jobs (job ${job.id}): ${error.message}`)
+  return outcome
 }
 
 // Ventana de "reciente": lo publicado en estos días se analiza antes que el backlog de virales viejos
@@ -120,7 +145,7 @@ export async function enqueueUnanalyzed(
   const jobRows = (jobs ?? []) as Array<{ id: string; video_id: string; status: string; error: string | null }>
   const revivable = (j: { status: string; error: string | null }) => j.status === 'failed' && isAccountError(j.error)
   const pending = new Set(jobRows.filter((j) => !revivable(j)).map((j) => j.video_id))
-  const failedByAccount = new Map(jobRows.filter(revivable).map((j) => [j.video_id, j.id]))
+  const failedByAccount = new Map(jobRows.filter(revivable).map((j) => [j.video_id, j]))
   const views = new Map(((latest ?? []) as Array<{ video_id: string; views: number }>).map((m) => [m.video_id, m.views]))
 
   const eligible = videos
@@ -130,13 +155,24 @@ export async function enqueueUnanalyzed(
 
   const revive = candidates.flatMap((v) => failedByAccount.get(v.id) ?? [])
   const fresh = candidates.filter((v) => !failedByAccount.has(v.id))
-  if (revive.length > 0) {
-    const { error: reviveErr } = await supabase.from('analysis_jobs').update({ status: 'queued', attempts: 0, finished_at: null }).in('id', revive)
+  let revived = 0
+  for (const job of revive) {
+    // Solo si la fila sigue como se leyó: entre la lectura y esta escritura otra corrida pudo reencolarlo y un
+    // worker reclamarlo. Sin esta condición se volvía a 'queued' con los intentos en cero y corría dos veces.
+    const { data: updated, error: reviveErr } = await supabase
+      .from('analysis_jobs')
+      .update({ status: 'queued', attempts: 0, finished_at: null })
+      .eq('id', job.id)
+      .eq('status', 'failed')
+      .eq('error', job.error)
+      .select('id')
     if (reviveErr) throw new Error(`analysis_jobs: ${reviveErr.message}`)
+    revived += (updated ?? []).length
   }
   if (fresh.length > 0) {
     const { error: insertErr } = await supabase.from('analysis_jobs').insert(fresh.map((v) => ({ video_id: v.id, source_url: v.url })))
     if (insertErr) throw new Error(`analysis_jobs: ${insertErr.message}`)
   }
-  return { queued: candidates.length, skipped: videos.length - candidates.length }
+  const queued = revived + fresh.length
+  return { queued, skipped: videos.length - queued }
 }
