@@ -49,6 +49,17 @@ describe('computeAttributeLift', () => {
     expect(groups.find((g) => g.value === 'afirmacion_fuerte')).toMatchObject({ n: 1, lowSample: true, videoIds: ['a1'] })
     expect(topPatterns(groups).map((g) => g.value)).not.toContain('afirmacion_fuerte')
   })
+  it('no devuelve grupos sin ningún video con índice', () => {
+    const subset = scores.filter((s) => !s.videoId.startsWith('b'))
+    const groups = computeAttributeLift(videos, subset, { attributes: ['hook_type'] })
+    expect(groups.find((g) => g.value === 'pregunta')).toBeUndefined()
+  })
+  it('las medianas del grupo salen solo de los videos con índice', () => {
+    const subset = scores.filter((s) => s.videoId !== 'a2' && s.videoId !== 'a3')
+    const one = computeAttributeLift(videos, subset, { attributes: ['hook_type'] }).find((g) => g.value === 'afirmacion_fuerte')!
+    const alone = computeAttributeLift([videos[0]], subset, { attributes: ['hook_type'] }).find((g) => g.value === 'afirmacion_fuerte')!
+    expect(one.medianRetention).toBe(alone.medianRetention)
+  })
   it('marca poca muestra con n < 3', () => {
     expect(byValue.get('visual')?.lowSample).toBe(true)
   })

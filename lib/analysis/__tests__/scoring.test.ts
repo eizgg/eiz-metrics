@@ -79,4 +79,15 @@ describe('scoreVideos', () => {
     expect(s.basis).toBe('lifetime')
     expect(s.provisional).toBe(false)
   })
+
+  it('si los pares no tienen la ventana del video (historial importado), compara por acumulado', () => {
+    // Pares con un solo snapshot tardío: no tienen views a 7 días, solo acumulado
+    const late = (id: string, published: string, views: number) => ({ ...makeVideo(id, published, views), series: [point('2026-09-30T00:00:00Z', views)] })
+    const history = [late('h1', '2026-06-01T00:00:00Z', 1000), late('h2', '2026-06-05T00:00:00Z', 1000), late('h3', '2026-06-09T00:00:00Z', 1000)]
+    const recent = makeVideo('recent', '2026-08-01T15:00:00Z', 2000)
+    const s = scoreVideos([...history, recent], NOW).find((x) => x.videoId === 'recent')!
+    expect(s.velocity7d).not.toBeNull()
+    expect(s.indices.performance).not.toBeNull()
+    expect(s.basis).toBe('lifetime')
+  })
 })

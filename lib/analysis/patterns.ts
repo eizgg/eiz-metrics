@@ -105,6 +105,8 @@ export function computeAttributeLift(
     }
     for (const [value, members] of groups) {
       const scored = members.filter((v) => perf(v) !== null)
+      // Sin ningún video con índice el grupo no aporta evidencia: no se guarda una fila con n=0
+      if (scored.length === 0) continue
       const perfs = scored.map(perf).filter((x): x is number => x !== null)
       const medPerf = median(perfs)
       const rets = scored

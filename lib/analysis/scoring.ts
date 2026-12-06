@@ -87,10 +87,23 @@ export function scoreVideos(videos: AnalysisVideo[], now: Date = new Date()): Vi
       .filter((p) => Date.parse(p.video.publishedAt) < Date.parse(f.video.publishedAt))
       .slice(0, BASELINE_SIZE)
 
+    // Se prueba cada ventana con dato (7d, 72h, 24h) y, si ninguna tiene 3 pares comparables, el acumulado.
+    // Un video con serie de 7 días cuyos pares son historial importado (un snapshot tardío) se compara por acumulado.
     const window = (['7d', '72h', '24h'] as const).find((key) => f.views[key] !== null)
     const age = ageDays(f.video.publishedAt, now)
+    let performance: number | null = null
+    let used: VideoScore['basis'] | null = null
+    for (const key of ['7d', '72h', '24h'] as const) {
+      if (f.views[key] === null) continue
+      performance = indexAgainst(f.views[key], peers.map((p) => p.views[key]))
+      if (performance !== null) { used = key; break }
+    }
+    if (performance === null) {
+      performance = indexAgainst(f.matureViews, peers.map((p) => p.matureViews))
+      if (performance !== null) used = 'lifetime'
+    }
     const indices: IndexSet = {
-      performance: window ? indexAgainst(f.views[window], peers.map((p) => p.views[window])) : indexAgainst(f.matureViews, peers.map((p) => p.matureViews)),
+      performance,
       retention: indexAgainst(f.retention, peers.map((p) => p.retention)),
       engagement: indexAgainst(f.engagement, peers.map((p) => p.engagement)),
       save: indexAgainst(f.save, peers.map((p) => p.save)),
@@ -98,7 +111,7 @@ export function scoreVideos(videos: AnalysisVideo[], now: Date = new Date()): Vi
       followerConversion: indexAgainst(f.conversion, peers.map((p) => p.conversion)),
     }
 
-    const basis = window ?? (f.video.series.length > 0 && ageDays(f.video.publishedAt, now) >= 7 ? 'lifetime' : 'partial')
+    const basis = used ?? window ?? (f.video.series.length > 0 && ageDays(f.video.publishedAt, now) >= 7 ? 'lifetime' : 'partial')
     return {
       videoId: f.video.id,
       provisional: age < 7,

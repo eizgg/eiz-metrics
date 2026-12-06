@@ -32,6 +32,7 @@ interface ScoreRow {
   velocity_24h: number | null
   velocity_72h: number | null
   velocity_7d: number | null
+  basis?: VideoScoreRow['basis']
   performance_index: number | null
   retention_index: number | null
   engagement_index: number | null
@@ -98,7 +99,7 @@ export function useVideoScores(): ListResult<VideoScoreRow> {
       const rows = await listOrEmpty<ScoreRow>(() => supabase.from('video_scores').select('*'))
       return rows.map<VideoScoreRow>((r) => ({
         videoId: r.video_id, provisional: r.provisional ?? false, velocity24h: r.velocity_24h, velocity72h: r.velocity_72h,
-        velocity7d: r.velocity_7d, performanceIndex: r.performance_index, retentionIndex: r.retention_index,
+        velocity7d: r.velocity_7d, basis: r.basis ?? null, performanceIndex: r.performance_index, retentionIndex: r.retention_index,
         engagementIndex: r.engagement_index, classification: r.classification,
       }))
     },

@@ -58,6 +58,7 @@ export interface VideoScoreRow {
   velocity24h: number | null
   velocity72h: number | null
   velocity7d: number | null
+  basis: '24h' | '72h' | '7d' | 'partial' | 'lifetime' | null
   performanceIndex: number | null
   retentionIndex: number | null
   engagementIndex: number | null
