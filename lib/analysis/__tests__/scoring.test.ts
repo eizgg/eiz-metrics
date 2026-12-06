@@ -8,7 +8,7 @@ describe('classify', () => {
     expect(classify(1.4)).toBe('arriba')
     expect(classify(1.0)).toBe('normal')
     expect(classify(0.69)).toBe('abajo')
-    expect(classify(null)).toBe('normal')
+    expect(classify(null)).toBeNull()
   })
 })
 
@@ -26,7 +26,7 @@ describe('scoreVideos', () => {
     const scores = new Map(scoreVideos(base, NOW).map((s) => [s.videoId, s]))
     expect(scores.get('hit')?.classification).toBe('exploto')
     expect(scores.get('flop')?.classification).toBe('abajo')
-    expect(scores.get('a')?.classification).toBe('normal')
+    expect(scores.get('a')?.classification).toBeNull()
     expect(scores.get('hit')?.basis).toBe('7d')
     expect(scores.get('hit')?.provisional).toBe(false)
   })
@@ -34,7 +34,7 @@ describe('scoreVideos', () => {
   it('no da índice sin baseline suficiente', () => {
     const [s] = scoreVideos([makeVideo('solo', '2026-08-01T15:00:00Z', 1000)], NOW)
     expect(s.indices.performance).toBeNull()
-    expect(s.classification).toBe('normal')
+    expect(s.classification).toBeNull()
   })
 
   it('no mezcla plataformas en la baseline', () => {
@@ -43,6 +43,20 @@ describe('scoreVideos', () => {
     const hit = scores.find((s) => s.videoId === 'hit')!
     const tHit = scores.find((s) => s.videoId === 't4')!
     expect(hit.indices.performance).toBe(tHit.indices.performance)
+  })
+
+  it.each([2, 24, 72])('compara un video de %i horas con pares a la misma edad', (hours) => {
+    const published = hoursAfter(NOW.toISOString(), -hours)
+    const fresh = makeVideo('fresh', published, 1000, { series: [point(NOW.toISOString(), 700)] })
+    const peers = base.slice(0, 3).map((v) => makeVideo(v.id, v.publishedAt, 1000))
+    const score = scoreVideos([...peers, fresh], NOW).at(-1)!
+    expect(score.indices.performance).toBe(hours === 2 ? null : hours === 24 ? 1.75 : 1)
+  })
+
+  it('agregar publicaciones posteriores conserva el score histórico', () => {
+    const before = scoreVideos(base.slice(0, 5), NOW).at(-1)
+    const future = makeVideo('viral', '2026-09-01T12:00:00Z', 90000)
+    expect(scoreVideos([...base, future], NOW).find((s) => s.videoId === 'hit')).toEqual(before)
   })
 
   it('marca como provisorio un video con menos de 7 días', () => {

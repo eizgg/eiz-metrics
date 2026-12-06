@@ -94,8 +94,9 @@ export function VideoDetailPage() {
         eyebrow={PLATFORM_LABELS[video.platform] ?? video.platform}
         right={
           <>
-            {score?.classification && (
-              <Pill color={liftColor(score.performanceIndex)} size="md" icon={score.classification === 'exploto' ? 'flame' : undefined} title={score.provisional ? 'Provisorio: el video tiene menos de 7 días' : 'Comparado con la mediana de tu cuenta'}>
+            {score && score.performanceIndex === null && <Pill size="md">Referencia insuficiente</Pill>}
+            {score?.performanceIndex != null && score.classification && (
+              <Pill color={liftColor(score.performanceIndex)} size="md" icon={score.classification === 'exploto' ? 'flame' : undefined} title={score.provisional ? 'Comparación provisional de vistas a 24 o 72 horas' : 'Comparado con la mediana de tu cuenta'}>
                 {CLASS_LABEL[score.classification]}{score.provisional ? ' · provisorio' : ''}
               </Pill>
             )}

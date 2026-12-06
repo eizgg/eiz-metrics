@@ -32,7 +32,8 @@ describe('computeAttributeLift', () => {
     makeVideo('b3', '2026-08-11T15:00:00Z', 550, { content: content('pregunta') }),
     makeVideo('c1', '2026-08-13T15:00:00Z', 1500, { content: content('visual') }),
   ]
-  const scores = scoreVideos(videos, NOW)
+  const history = Array.from({ length: 10 }, (_, i) => makeVideo('prev' + i, '2026-07-01T12:00:00Z', 1500))
+  const scores = scoreVideos([...history, ...videos], NOW)
   const lifts = computeAttributeLift(videos, scores, { attributes: ['hook_type'] })
   const byValue = new Map(lifts.map((l) => [l.value, l]))
 
@@ -41,6 +42,12 @@ describe('computeAttributeLift', () => {
     expect(byValue.get('pregunta')?.lift).toBeLessThan(0.7)
     expect(byValue.get('afirmacion_fuerte')?.n).toBe(3)
     expect(byValue.get('afirmacion_fuerte')?.lowSample).toBe(false)
+  })
+  it('tres etiquetas con un solo índice aportan una sola observación', () => {
+    const subset = scores.filter((s) => s.videoId !== 'a2' && s.videoId !== 'a3')
+    const groups = computeAttributeLift(videos, subset, { attributes: ['hook_type'] })
+    expect(groups.find((g) => g.value === 'afirmacion_fuerte')).toMatchObject({ n: 1, lowSample: true, videoIds: ['a1'] })
+    expect(topPatterns(groups).map((g) => g.value)).not.toContain('afirmacion_fuerte')
   })
   it('marca poca muestra con n < 3', () => {
     expect(byValue.get('visual')?.lowSample).toBe(true)
