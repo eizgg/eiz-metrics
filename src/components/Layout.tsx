@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAccount } from '../context/AccountContext'
 import { useAuth } from '../context/AuthContext'
+import { useToast } from '../context/ToastContext'
 import { useIsMobile } from '../hooks/useMediaQuery'
 import { Button, COLORS, Icon, SANS, ToastViewport, inputStyle, type IconName } from './ui'
 
@@ -92,6 +93,7 @@ export function Layout({ children }: LayoutProps) {
   const navigate = useNavigate()
   const location = useLocation()
   const mobile = useIsMobile()
+  const toast = useToast()
   // El menú "Más" guarda en qué ruta se abrió: al navegar a otra sección se cierra solo (sin setState en efectos)
   const [moreOpenAt, setMoreOpenAt] = useState<string | null>(null)
   const moreOpen = moreOpenAt === location.pathname
@@ -107,6 +109,20 @@ export function Layout({ children }: LayoutProps) {
   useEffect(() => {
     window.scrollTo({ top: 0 })
   }, [location.pathname])
+
+  // Vuelta del OAuth (?connected=… / ?connect_error=…): avisar y limpiar la URL
+  useEffect(() => {
+    const params = new URLSearchParams(location.search)
+    const connected = params.get('connected')
+    const connectError = params.get('connect_error')
+    if (!connected && !connectError) return
+    if (connected) toast.push('success', `Cuenta de ${connected === 'youtube' ? 'YouTube' : 'Instagram'} conectada. Ya podés sincronizar.`)
+    if (connectError) toast.push('error', `No se pudo conectar: ${connectError}`)
+    params.delete('connected')
+    params.delete('connect_error')
+    const rest = params.toString()
+    navigate({ pathname: location.pathname, search: rest ? `?${rest}` : '' }, { replace: true })
+  }, [location.search, location.pathname, navigate, toast])
 
   const moreActive = MOBILE_MORE.some((item) => location.pathname.startsWith(navTo(base, item.to)))
 
