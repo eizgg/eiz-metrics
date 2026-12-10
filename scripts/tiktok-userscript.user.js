@@ -1,12 +1,12 @@
 // ==UserScript==
 // @name         EIZ Metrics - TikTok Interceptor
 // @namespace    http://tampermonkey.net/
-// @version      1.9
+// @version      1.10
 // @description  Captura métricas de TikTok Creator Center en tiempo real y las envía al Dashboard de EIZ
 // @author       Antigravity AI
 // @match        *://creator.tiktok.com/*
 // @match        *://www.tiktok.com/creator-center*
-// @match        *://www.tiktok.com/tiktokstudio/*
+// @match        *://www.tiktok.com/tiktokstudio*
 // @grant        GM_xmlhttpRequest
 // @grant        GM_getValue
 // @grant        GM_setValue

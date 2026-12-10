@@ -9,7 +9,8 @@ import { appBaseUrl, getUser, signState, userOwnsAccount } from '../server/auth.
 import { createServiceClient } from '../ingest/sync.js'
 import { GRAPH_API_VERSION } from '../ingest/instagram.js'
 
-const SCOPES = ['instagram_basic', 'instagram_manage_insights', 'pages_read_engagement', 'pages_show_list']
+// business_management: sin él, /me/accounts no devuelve las páginas que viven dentro de un portfolio comercial
+export const INSTAGRAM_SCOPES = ['instagram_basic', 'instagram_manage_insights', 'pages_read_engagement', 'pages_show_list', 'business_management']
 
 export async function authInstagramStart(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
@@ -26,7 +27,7 @@ export async function authInstagramStart(req: VercelRequest, res: VercelResponse
     const params = new URLSearchParams({
       client_id: appId,
       redirect_uri: `${appBaseUrl(req)}/api/auth/instagram/callback`,
-      scope: SCOPES.join(','),
+      scope: INSTAGRAM_SCOPES.join(','),
       response_type: 'code',
       state: signState({ accountId, userId: user.id }),
     })

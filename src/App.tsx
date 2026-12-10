@@ -1,4 +1,4 @@
-import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { queryClient } from './lib/queryClient'
 import { AuthProvider } from './context/AuthContext'
@@ -45,6 +45,7 @@ function Shell() {
 function Root() {
   const { mode, account } = useAccount()
   const { slug } = useParams()
+  const location = useLocation()
   if (mode === 'loading') {
     return (
       <div style={{ minHeight: '100vh', background: 'linear-gradient(160deg, #0a0010 0%, #0f0519 45%, #110820 100%)', color: '#6b7280', fontFamily: "'DM Sans', sans-serif", display: 'flex', flexDirection: 'column', gap: 14, alignItems: 'center', justifyContent: 'center', fontSize: 13 }}>
@@ -54,7 +55,8 @@ function Root() {
     )
   }
   if (mode === 'needs-login') return <LoginPage />
-  if (mode === 'multi' && !slug && account) return <Navigate to={`/a/${account.slug}`} replace />
+  // Conserva la query: la vuelta del OAuth llega a la raíz con ?connected=… o ?connect_error=…
+  if (mode === 'multi' && !slug && account) return <Navigate to={{ pathname: `/a/${account.slug}`, search: location.search }} replace />
   return <Shell />
 }
 
